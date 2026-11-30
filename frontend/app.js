@@ -398,8 +398,9 @@ function wifiOptionLabel(network) {
 
 function wifiControlsVisible() {
   const info = wifiState || {};
-  const enabled = info.enabled === undefined ? info.powered : info.enabled;
-  return Boolean(adminAuthenticated && enabled);
+  // Keep the controls reachable while the radio is off or soft-blocked so
+  // Connect/Rescan can run the rfkill recovery path.
+  return Boolean(adminAuthenticated && info.available);
 }
 
 function wifiDropdownValue(networks) {
