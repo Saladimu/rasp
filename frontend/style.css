@@ -542,6 +542,8 @@ html[data-theme="light"] .stat.temp-unknown {
 .usb-head h2 {
   margin: 0;
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 1.05rem;
 }
 
@@ -584,6 +586,13 @@ html[data-theme="light"] .stat.temp-unknown {
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+.usb-meta span,
+.bt-meta span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .wifi-summary {
@@ -738,6 +747,11 @@ html[data-theme="light"] .stat.temp-unknown {
   opacity: 0.86;
 }
 
+.bt-status {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .bt-status.online {
   color: var(--online);
   border-color: var(--bt-on-line);
@@ -787,6 +801,7 @@ html[data-theme="light"] .stat.temp-unknown {
   color: var(--muted);
   font-size: 0.74rem;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .bt-note {
@@ -820,6 +835,11 @@ html[data-theme="light"] .stat.temp-unknown {
 .bt-switch.disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.bt-switch.busy {
+  cursor: progress;
+  opacity: 0.7;
 }
 
 .bt-switch input {
@@ -894,6 +914,7 @@ html[data-theme="light"] .stat.temp-unknown {
 .icon-wrap {
   width: 46px;
   height: 46px;
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
   border-radius: 14px;
@@ -1180,16 +1201,41 @@ input, textarea, select {
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .usb-head {
+    flex-wrap: wrap;
+  }
+  .usb-head h2 {
+    flex: 1 1 auto;
+    overflow-wrap: break-word;
+  }
+  .usb-head .status {
+    margin-left: auto;
+  }
   .usb-card p {
     display: block;
     overflow: visible;
     -webkit-line-clamp: unset;
   }
+  .usb-card .usb-activity {
+    display: flex;
+  }
   .usb-activity {
     flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .usb-folder {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
   }
   .usb-activity-time {
+    flex: 0 0 auto;
     margin-left: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .bt-device {
     flex-wrap: wrap;
@@ -1197,6 +1243,12 @@ input, textarea, select {
   .bt-device-mac {
     flex-basis: 100%;
     padding-left: 16px;
+  }
+  .bt-meta {
+    gap: 6px;
+  }
+  .bt-foot {
+    gap: 10px;
   }
   .uptime-row { margin-top: 10px; }
   .sparkline { height: 22px; }

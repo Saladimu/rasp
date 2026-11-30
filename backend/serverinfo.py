@@ -597,6 +597,61 @@ def _host_stdout(args: list[str], timeout: int = 3) -> str | None:
 _BT_CACHE: dict[str, Any] = {"data": None, "ts": 0.0}
 _BT_CACHE_TTL = 5.0
 _BT_UNAVAILABLE_MESSAGE = "Bluetooth is not available on this host."
+_BT_ADAPTER = "hci0"
+_PI_RUNTIME_DIR = "/run/user/1000"
+_PI_DBUS_ADDRESS = f"unix:path={_PI_RUNTIME_DIR}/bus"
+
+
+def _host_shell_result(script: str, timeout: int = 15):
+    nsenter = shutil.which("nsenter")
+    commands: list[list[str]] = []
+    if nsenter and os.path.exists("/proc/1/ns/mnt"):
+        commands.append([nsenter, "-t", "1", "-m", "-u", "-i", "-n", "sh", "-c", script])
+    commands.append(["sh", "-c", script])
+    last = None
+    for command in commands:
+        try:
+            last = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            last = None
+            continue
+        if last.returncode == 0:
+            return last
+    return last
+
+
+def _pi_obex_service(action: str) -> None:
+    direct = (
+        f"runuser -u pi -- env XDG_RUNTIME_DIR={_PI_RUNTIME_DIR} "
+        f"DBUS_SESSION_BUS_ADDRESS={_PI_DBUS_ADDRESS} systemctl --user {action} obex.service"
+    )
+    fallback = (
+        f"su - pi -c 'XDG_RUNTIME_DIR={_PI_RUNTIME_DIR} "
+        f"DBUS_SESSION_BUS_ADDRESS={_PI_DBUS_ADDRESS} systemctl --user {action} obex.service'"
+    )
+    _host_shell_result(f"{direct} 2>/dev/null || {fallback} 2>/dev/null || true", timeout=20)
+
+
+def _prepare_bluetooth_stack() -> None:
+    _host_shell_result("rfkill unblock bluetooth 2>/dev/null || true", timeout=10)
+    _host_shell_result(
+        "systemctl start bluetooth 2>/dev/null || service bluetooth start 2>/dev/null || true",
+        timeout=20,
+    )
+    _host_shell_result("chmod 777 /var/run/sdp 2>/dev/null || true", timeout=5)
+    _host_shell_result(f"hciconfig {_BT_ADAPTER} up 2>/dev/null || true", timeout=10)
+    _host_shell_result(
+        "if ! sdptool browse local 2>/dev/null | grep -qi OPUSH; then "
+        "sdptool add --channel=9 OPUSH 2>/dev/null || true; fi",
+        timeout=15,
+    )
+    _pi_obex_service("restart")
 
 
 def _host_command_result(args: list[str], timeout: int = 8):
@@ -702,49 +757,51 @@ def collect_bluetooth() -> dict[str, Any]:
     return dict(info)
 
 
-def _set_bluetooth_discovery(enabled: bool) -> tuple[bool, str]:
-    action = "on" if enabled else "off"
-    messages: list[str] = []
-    for feature in ("discoverable", "pairable"):
-        result = _host_command_result(["bluetoothctl", feature, action], timeout=10)
-        if result is None:
-            return False, f"bluetoothctl {feature} {action} failed."
-        output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
-        if result.returncode != 0:
-            return False, output or f"bluetoothctl {feature} {action} failed."
-        if output:
-            messages.append(output)
-    return True, "\n".join(messages)
-
-
-def set_bluetooth_power(enabled: bool) -> tuple[bool, str]:
-    if not enabled:
-        _set_bluetooth_discovery(False)
-    result = _host_command_result(
-        ["bluetoothctl", "power", "on" if enabled else "off"], timeout=10
-    )
-    _BT_CACHE["data"] = None
-    _BT_CACHE["ts"] = 0.0
+def _bluetoothctl_feature(feature: str, action: str) -> tuple[bool, str]:
+    result = _host_command_result(["bluetoothctl", feature, action], timeout=10)
     if result is None:
         return False, _BT_UNAVAILABLE_MESSAGE
     output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
     if result.returncode != 0:
-        return False, output or "Bluetooth power change failed."
-    state = collect_bluetooth()
-    if not state["available"]:
-        return False, state["message"] or _BT_UNAVAILABLE_MESSAGE
-    if bool(state["powered"]) != enabled:
-        return False, output or "Bluetooth power change was not applied."
-    discovery_output = ""
+        return False, output or f"bluetoothctl {feature} {action} failed."
+    return True, output
+
+
+def _reset_bluetooth_cache() -> None:
+    _BT_CACHE["data"] = None
+    _BT_CACHE["ts"] = 0.0
+
+
+def set_bluetooth_power(enabled: bool) -> tuple[bool, str]:
+    _reset_bluetooth_cache()
+
     if enabled:
-        ok, discovery_output = _set_bluetooth_discovery(True)
-        if not ok:
-            _host_command_result(["bluetoothctl", "power", "off"], timeout=10)
-            _BT_CACHE["data"] = None
-            _BT_CACHE["ts"] = 0.0
-            return False, discovery_output
+        _prepare_bluetooth_stack()
+        for feature in ("power", "pairable", "discoverable"):
+            ok, output = _bluetoothctl_feature(feature, "on")
+            if not ok:
+                return False, output
+    else:
+        _pi_obex_service("stop")
+        for feature in ("discoverable", "pairable", "power"):
+            ok, output = _bluetoothctl_feature(feature, "off")
+            if not ok:
+                return False, output
+        _host_shell_result(f"hciconfig {_BT_ADAPTER} down 2>/dev/null || true", timeout=10)
+        _host_shell_result("rfkill block bluetooth 2>/dev/null || true", timeout=10)
+
+    _reset_bluetooth_cache()
+    state = collect_bluetooth()
+    if enabled:
+        if not state["available"]:
+            return False, state["message"] or _BT_UNAVAILABLE_MESSAGE
+        if not state["powered"]:
+            return False, "Bluetooth power change was not applied."
+    elif state["available"] and state["powered"]:
+        return False, "Bluetooth power change was not applied."
+
     record_bluetooth_activity()
-    return True, discovery_output or output or f"Bluetooth turned {'on' if enabled else 'off'}."
+    return True, f"Bluetooth turned {'on' if enabled else 'off'}."
 
 
 _WIFI_CACHE: dict[str, Any] = {"data": None, "ts": 0.0}

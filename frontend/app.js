@@ -812,7 +812,15 @@ async function setFeaturePower(url, enabled, input, errorId, fallback) {
     error.textContent = "";
     error.classList.remove("show");
   }
-  if (input) input.disabled = true;
+  const switchEl = input ? input.closest(".bt-switch") : null;
+  const switchText = switchEl ? switchEl.querySelector(".bt-switch-text") : null;
+  const previousText = switchText ? switchText.textContent : "";
+  if (input) {
+    input.disabled = true;
+    input.setAttribute("aria-busy", "true");
+  }
+  if (switchEl) switchEl.classList.add("busy");
+  if (switchText) switchText.textContent = "Working…";
   try {
     const headers = Object.assign({ "Content-Type": "application/json" }, await csrfHeader());
     const res = await fetch(url, {
@@ -825,12 +833,20 @@ async function setFeaturePower(url, enabled, input, errorId, fallback) {
     if (!res.ok) {
       throw new Error(errorDetail(data.detail, fallback));
     }
+    if (url === "/api/bluetooth/power" && data.last_activity) {
+      bluetoothLastActivity = data.last_activity;
+    } else if (url === "/api/wifi/power" && data.last_activity) {
+      wifiLastActivity = data.last_activity;
+    }
     await loadDashboard(true);
   } catch (err) {
     if (input) {
       input.checked = !enabled;
       input.disabled = false;
+      input.removeAttribute("aria-busy");
     }
+    if (switchEl) switchEl.classList.remove("busy");
+    if (switchText) switchText.textContent = previousText;
     const target = document.getElementById(errorId);
     if (target) {
       target.textContent = err.message || fallback;

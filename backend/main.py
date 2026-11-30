@@ -708,7 +708,7 @@ def mount_usb(_: str = Depends(require_admin)) -> dict[str, Any]:
 
 @app.post("/api/bluetooth/power")
 def set_bluetooth_power_endpoint(payload: BluetoothPowerPayload, _: str = Depends(require_admin)) -> dict[str, Any]:
-    from .serverinfo import set_bluetooth_power
+    from .serverinfo import get_bluetooth_last_activity, set_bluetooth_power
 
     ok, message = set_bluetooth_power(payload.enabled)
     if not ok:
@@ -718,12 +718,13 @@ def set_bluetooth_power_endpoint(payload: BluetoothPowerPayload, _: str = Depend
         "ok": True,
         "enabled": payload.enabled,
         "message": message or f"Bluetooth turned {'on' if payload.enabled else 'off'}",
+        "last_activity": get_bluetooth_last_activity(),
     }
 
 
 @app.post("/api/wifi/power")
 def set_wifi_power_endpoint(payload: WiFiPowerPayload, _: str = Depends(require_admin)) -> dict[str, Any]:
-    from .serverinfo import set_wifi_power
+    from .serverinfo import get_wifi_last_activity, set_wifi_power
 
     if not payload.enabled and not _ethernet_connected():
         raise HTTPException(
@@ -741,6 +742,7 @@ def set_wifi_power_endpoint(payload: WiFiPowerPayload, _: str = Depends(require_
         "ok": True,
         "enabled": payload.enabled,
         "message": message or f"Wi-Fi turned {'on' if payload.enabled else 'off'}",
+        "last_activity": get_wifi_last_activity(),
     }
 
 
