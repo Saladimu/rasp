@@ -370,7 +370,19 @@ function bluetoothCardHtml() {
 function wifiSignalLabel(signal) {
   const value = String(signal || "").trim();
   if (!value) return "—";
-  return /^\d+$/.test(value) ? `${value}%` : value;
+  if (/^\d+$/.test(value)) return `${Math.min(100, Number(value))}%`;
+  const dbm = value.match(/(-?\d+)\s*dBm/i);
+  if (dbm) {
+    const percent = Math.max(0, Math.min(100, 2 * (Number(dbm[1]) + 100)));
+    return `${percent}%`;
+  }
+  return value;
+}
+
+function wifiConnectionName(info) {
+  const connection = String(info?.connection || "").trim();
+  if (connection && connection !== "--") return connection;
+  return String(info?.ssid || "").trim();
 }
 
 function wifiNetworks() {
@@ -427,6 +439,9 @@ function wifiCardHtml() {
   const powered = Boolean(info.powered);
   const { statusLabel, dotClass, themeClass, cardClass } = statusClasses(available, powered);
   const ssid = info.ssid || "";
+  const connection = wifiConnectionName(info);
+  const signal = wifiSignalLabel(info.signal);
+  const ip = info.ip || "";
   const note = !available
     ? info.message || "Wi-Fi hardware was not detected on this host."
     : !powered
@@ -438,7 +453,7 @@ function wifiCardHtml() {
     ? "No adapter"
     : powered
       ? ssid
-        ? `Connected to ${ssid}`
+        ? `Connected to ${connection || ssid}`
         : "Not connected"
       : "Radio off";
   return `
@@ -448,12 +463,24 @@ function wifiCardHtml() {
         <h2>Wireless LAN</h2>
         <div class="status bt-status wifi-status ${dotClass}"><span class="dot ${dotClass}"></span>${statusLabel}</div>
       </div>
-      ${activityLine(wifiLastActivity, ssid || info.interface || "Wi-Fi")}
-      <div class="wifi-meta">
-        <span>Interface: ${escapeHtml(info.interface || "—")}</span>
-        <span>SSID: ${escapeHtml(ssid || "—")}</span>
-        <span>Signal: ${escapeHtml(wifiSignalLabel(info.signal))}</span>
-        <span>IP: ${escapeHtml(info.ip || "—")}</span>
+      ${activityLine(wifiLastActivity, connection || ssid || info.interface || "Wi-Fi")}
+      <div class="wifi-summary" id="wifi-summary">
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">Connection</span>
+          <span class="wifi-summary-value" id="wifi-connection-name">${escapeHtml(connection || "—")}</span>
+        </div>
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">Interface</span>
+          <span class="wifi-summary-value" id="wifi-interface">${escapeHtml(info.interface || "—")}</span>
+        </div>
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">IP address</span>
+          <span class="wifi-summary-value" id="wifi-ip-address">${escapeHtml(ip || "—")}</span>
+        </div>
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">Signal</span>
+          <span class="wifi-summary-value" id="wifi-signal">${escapeHtml(signal)}</span>
+        </div>
       </div>
       ${note ? `<p class="bt-note">${escapeHtml(note)}</p>` : ""}
       <p class="bt-error" id="wifi-error"></p>

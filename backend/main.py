@@ -63,6 +63,8 @@ SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
 WIFI_INTERFACE = "wlan0"
+WIFI_ACTIVATION_TIMEOUT_SECONDS = 20
+WIFI_SCAN_TIMEOUT_SECONDS = 30
 
 logger = logging.getLogger(__name__)
 
@@ -723,6 +725,14 @@ def set_bluetooth_power_endpoint(payload: BluetoothPowerPayload, _: str = Depend
 def set_wifi_power_endpoint(payload: WiFiPowerPayload, _: str = Depends(require_admin)) -> dict[str, Any]:
     from .serverinfo import set_wifi_power
 
+    if not payload.enabled and not _ethernet_connected():
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Refusing to turn off Wi-Fi while the wired connection (eth0) is down: "
+                "the dashboard would become unreachable. Switch the wlan0 profile instead."
+            ),
+        )
     ok, message = set_wifi_power(payload.enabled)
     if not ok:
         raise HTTPException(status_code=400, detail=message)
@@ -740,13 +750,32 @@ def get_wifi_info() -> dict[str, Any]:
     return collect_wifi()
 
 
-def _nmcli_result(args: list[str], timeout: int = 60):
+def _host_run_once(args: list[str], timeout: int):
+    import subprocess
+
+    # _host_run retries every namespace variant; a slow nmcli call must not be
+    # multiplied by those retries when a request is waiting on it.
+    return subprocess.run(
+        [*_host_shell_prefix(), *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _nmcli_result(args: list[str], timeout: int = 60, label: str = "Wi-Fi command"):
     import subprocess
 
     try:
-        return _host_run(["nmcli", *args], timeout=timeout)
+        return _host_run_once(["nmcli", *args], timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        raise HTTPException(status_code=504, detail="Wi-Fi command timed out.") from exc
+        raise HTTPException(
+            status_code=504,
+            detail=f"{label} timed out after {timeout} seconds.",
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Could not run nmcli: {exc}") from exc
 
 
 def _wifi_command_error(result, fallback: str) -> str:
@@ -756,22 +785,79 @@ def _wifi_command_error(result, fallback: str) -> str:
     return output or fallback
 
 
+def _wifi_command_timed_out(result) -> bool:
+    if result is None:
+        return True
+    if result.returncode == 3:  # nmcli "timeout expired"
+        return True
+    output = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+    return "timed out" in output or "timeout expired" in output
+
+
 def _require_nmcli(args: list[str], timeout: int = 60, fallback: str = "Wi-Fi command failed."):
-    result = _nmcli_result(args, timeout=timeout)
+    result = _nmcli_result(args, timeout=timeout, label=fallback.rstrip("."))
     if result is None or result.returncode != 0:
         raise HTTPException(status_code=400, detail=_wifi_command_error(result, fallback))
     return result
+
+
+def _recover_wifi_radio() -> None:
+    """Clear rfkill soft blocks and re-enable the radio before Wi-Fi actions."""
+    import subprocess
+
+    try:
+        _host_run(["rfkill", "unblock", "wifi"], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("rfkill unblock wifi failed", exc_info=True)
+    _require_nmcli(
+        ["radio", "wifi", "on"],
+        timeout=20,
+        fallback="Could not enable the Wi-Fi radio.",
+    )
+
+
+def _scan_wifi() -> None:
+    result = _nmcli_result(
+        ["-w", str(WIFI_SCAN_TIMEOUT_SECONDS), "device", "wifi", "list", "--rescan", "yes"],
+        timeout=WIFI_SCAN_TIMEOUT_SECONDS + 15,
+        label="Wi-Fi scan",
+    )
+    if result is None or result.returncode != 0:
+        if _wifi_command_timed_out(result):
+            raise HTTPException(
+                status_code=504,
+                detail=f"Wi-Fi scan timed out after {WIFI_SCAN_TIMEOUT_SECONDS} seconds. Try again.",
+            )
+        raise HTTPException(status_code=400, detail=_wifi_command_error(result, "Wi-Fi rescan failed."))
+
+
+def _wifi_activation_error(result, ssid: str) -> HTTPException:
+    if _wifi_command_timed_out(result):
+        return HTTPException(
+            status_code=504,
+            detail=(
+                f"Activating {ssid} timed out after {WIFI_ACTIVATION_TIMEOUT_SECONDS} seconds. "
+                "The access point may be out of range or not responding."
+            ),
+        )
+    return HTTPException(
+        status_code=400,
+        detail=_wifi_command_error(result, f"Could not connect to {ssid}."),
+    )
+
+
+def _ethernet_connected() -> bool:
+    from .serverinfo import wired_connection_active
+
+    return wired_connection_active()
 
 
 @app.post("/api/admin/wifi/rescan")
 def rescan_wifi(_: str = Depends(require_admin)) -> dict[str, Any]:
     from .serverinfo import invalidate_wifi_cache, record_wifi_activity
 
-    _require_nmcli(
-        ["device", "wifi", "list", "--rescan", "yes"],
-        timeout=60,
-        fallback="Wi-Fi rescan failed.",
-    )
+    _recover_wifi_radio()
+    _scan_wifi()
     invalidate_wifi_cache()
     record_wifi_activity()
     return {"ok": True, "wifi": get_wifi_info()}
@@ -779,30 +865,77 @@ def rescan_wifi(_: str = Depends(require_admin)) -> dict[str, Any]:
 
 @app.post("/api/admin/wifi/connect")
 def connect_wifi(payload: WiFiConnectPayload, _: str = Depends(require_admin)) -> dict[str, Any]:
-    from .serverinfo import invalidate_wifi_cache, record_wifi_activity
+    from .serverinfo import (
+        invalidate_wifi_cache,
+        record_wifi_activity,
+        wifi_saved_networks,
+        wifi_visible_networks,
+    )
 
-    _require_nmcli(["radio", "wifi", "on"], timeout=20, fallback="Could not enable Wi-Fi.")
     ssid = payload.ssid
+    _recover_wifi_radio()
+    saved = set(wifi_saved_networks())
+    visible = set(wifi_visible_networks())
+    if ssid not in visible and ssid not in saved:
+        _scan_wifi()
+        visible = set(wifi_visible_networks())
+        if ssid not in visible:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{ssid} is not broadcasting right now. Move the Raspberry Pi closer "
+                    "to the access point, rescan, and try again."
+                ),
+            )
+    activation_timeout = WIFI_ACTIVATION_TIMEOUT_SECONDS
+    subprocess_timeout = activation_timeout + 15
     if payload.password is not None:
         result = _nmcli_result(
-            ["device", "wifi", "connect", ssid, "password", payload.password, "ifname", WIFI_INTERFACE],
-            timeout=75,
+            [
+                "-w",
+                str(activation_timeout),
+                "device",
+                "wifi",
+                "connect",
+                ssid,
+                "password",
+                payload.password,
+                "ifname",
+                WIFI_INTERFACE,
+            ],
+            timeout=subprocess_timeout,
+            label=f"Connecting to {ssid}",
         )
     else:
-        try:
-            result = _nmcli_result(["connection", "up", ssid], timeout=75)
-        except HTTPException:
-            result = None
-        if result is None or result.returncode != 0:
+        result = _nmcli_result(
+            ["-w", str(activation_timeout), "connection", "up", ssid],
+            timeout=subprocess_timeout,
+            label=f"Activating {ssid}",
+        )
+        if (
+            result is not None
+            and result.returncode != 0
+            and not _wifi_command_timed_out(result)
+            and ssid in wifi_visible_networks()
+        ):
+            # A saved profile can be stale; retry once against the live scan
+            # entry. Never retry after a timeout, which would double the wait.
             result = _nmcli_result(
-                ["device", "wifi", "connect", ssid, "ifname", WIFI_INTERFACE],
-                timeout=75,
+                [
+                    "-w",
+                    str(activation_timeout),
+                    "device",
+                    "wifi",
+                    "connect",
+                    ssid,
+                    "ifname",
+                    WIFI_INTERFACE,
+                ],
+                timeout=subprocess_timeout,
+                label=f"Connecting to {ssid}",
             )
     if result is None or result.returncode != 0:
-        raise HTTPException(
-            status_code=400,
-            detail=_wifi_command_error(result, f"Could not connect to {ssid}."),
-        )
+        raise _wifi_activation_error(result, ssid)
     invalidate_wifi_cache()
     record_wifi_activity()
     return {"ok": True, "wifi": get_wifi_info()}

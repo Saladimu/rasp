@@ -863,8 +863,9 @@ def _wifi_device_details(interface: str) -> dict[str, str]:
 
 
 def _wifi_connection_info(interface: str) -> dict[str, str]:
-    info = {"ssid": "", "signal": "", "ip": "", "_state": "unknown"}
+    info = {"ssid": "", "signal": "", "ip": "", "connection": "", "_state": "unknown"}
     details = _wifi_device_details(interface)
+    info["connection"] = details["connection"]
     if details["state"]:
         connected = details["state"].startswith("100") or details["state"].lower() == "connected"
         info["_state"] = "connected" if connected else "disconnected"
@@ -961,6 +962,33 @@ def _wifi_visible_networks() -> dict[str, int]:
     return visible
 
 
+def wifi_visible_networks() -> dict[str, int]:
+    return _wifi_visible_networks()
+
+
+def wifi_saved_networks() -> list[str]:
+    return _wifi_saved_networks()
+
+
+def wired_connection_active() -> bool:
+    text = (
+        _host_stdout(
+            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"],
+            timeout=8,
+        )
+        or ""
+    )
+    for line in text.splitlines():
+        fields = _split_nmcli_fields(line)
+        if len(fields) < 3:
+            continue
+        kind = fields[1].strip()
+        state = fields[2].strip().lower()
+        if kind == "ethernet" and state.startswith("connected"):
+            return True
+    return False
+
+
 def _wifi_networks(active_ssid: str) -> list[dict[str, Any]]:
     saved = set(_wifi_saved_networks())
     visible = _wifi_visible_networks()
@@ -1015,6 +1043,7 @@ def collect_wifi() -> dict[str, Any]:
         "powered": False,
         "interface": "",
         "ssid": "",
+        "connection": "",
         "signal": "",
         "ip": "",
         "backend": "",
@@ -1057,6 +1086,7 @@ def collect_wifi() -> dict[str, Any]:
                     info["ssid"] = last.get("ssid", "")
                     info["signal"] = info["signal"] or last.get("signal", "")
                     info["ip"] = info["ip"] or last.get("ip", "")
+                    info["connection"] = info["connection"] or last.get("connection", "")
         info["networks"] = _wifi_networks(info["ssid"])
     else:
         info["message"] = "No wireless interface found."
@@ -1081,6 +1111,8 @@ def set_wifi_power(enabled: bool) -> tuple[bool, str]:
     state = collect_wifi()
     if not state["available"]:
         return False, state["message"] or _WIFI_UNAVAILABLE_MESSAGE
+    if enabled:
+        _host_command_result(["rfkill", "unblock", "wifi"], timeout=10)
     if state["backend"] == "nmcli":
         args = ["nmcli", "radio", "wifi", "on" if enabled else "off"]
     else:

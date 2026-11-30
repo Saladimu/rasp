@@ -577,14 +577,47 @@ html[data-theme="light"] .stat.temp-unknown {
 }
 
 .usb-meta,
-.bt-meta,
-.wifi-meta {
+.bt-meta {
   display: grid;
   gap: 4px;
   margin-top: 10px;
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.4;
+}
+
+.wifi-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--input-bg);
+}
+
+.wifi-summary-item {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wifi-summary-label {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wifi-summary-value {
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wifi-select-wrap {
@@ -1177,6 +1210,9 @@ input, textarea, select {
   .wifi-select-row {
     flex-direction: column;
     align-items: stretch;
+  }
+  .wifi-summary {
+    grid-template-columns: 1fr 1fr;
   }
   .wifi-select {
     min-height: 44px;
