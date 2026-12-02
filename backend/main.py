@@ -790,7 +790,6 @@ def toggle_tailscale(
     ok, message = set_tailscale_active(enabled)
     if not ok:
         raise HTTPException(status_code=400, detail=message)
-    _clear_server_cache()
     info = get_tailscale_info()
     return {
         "ok": True,

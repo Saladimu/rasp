@@ -507,6 +507,12 @@ function renderWifiCard() {
   card.outerHTML = wifiCardHtml();
 }
 
+function renderTailscaleCard() {
+  const card = document.getElementById("tailscale-card");
+  if (!card) return;
+  card.outerHTML = tailscaleCardHtml();
+}
+
 function tailscaleCardHtml() {
   const info = tailscaleState || {};
   const available = Boolean(info.available);
@@ -910,8 +916,8 @@ async function setFeaturePower(url, enabled, input, errorId, fallback, body) {
     } else if (url === "/api/wifi/power" && data.last_activity) {
       wifiLastActivity = data.last_activity;
     } else if (url === "/api/admin/tailscale/toggle") {
-      if (data.tailscale) tailscaleState = data.tailscale;
-      if (data.last_activity) tailscaleLastActivity = data.last_activity;
+      applyTailscaleToggleResponse(data);
+      return;
     }
     await loadDashboard(true);
   } catch (err) {
@@ -1025,6 +1031,12 @@ function cancelTailscalePassword() {
   setTailscaleCardError("Tailscale remains active. Turning it off was cancelled.");
 }
 
+function applyTailscaleToggleResponse(data) {
+  if (data && data.tailscale) tailscaleState = data.tailscale;
+  if (data && data.last_activity) tailscaleLastActivity = data.last_activity;
+  renderTailscaleCard();
+}
+
 async function turnTailscaleOff(password) {
   const headers = Object.assign({ "Content-Type": "application/json" }, await csrfHeader());
   const res = await fetch("/api/admin/tailscale/toggle", {
@@ -1037,9 +1049,7 @@ async function turnTailscaleOff(password) {
   if (!res.ok) {
     throw new Error(errorDetail(data.detail, "Tailscale could not be turned off."));
   }
-  if (data.tailscale) tailscaleState = data.tailscale;
-  if (data.last_activity) tailscaleLastActivity = data.last_activity;
-  await loadDashboard(true);
+  applyTailscaleToggleResponse(data);
 }
 
 async function submitTailscalePassword() {
