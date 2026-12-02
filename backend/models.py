@@ -193,6 +193,18 @@ class WiFiPowerPayload(BaseModel):
     enabled: bool
 
 
+class TailscaleTogglePayload(BaseModel):
+    state: str
+
+    @field_validator("state")
+    @classmethod
+    def validate_state(cls, value: str) -> str:
+        state = value.strip().lower()
+        if state not in {"on", "off"}:
+            raise ValueError("State must be 'on' or 'off'.")
+        return state
+
+
 class WiFiConnectPayload(BaseModel):
     ssid: str = Field(min_length=1, max_length=64)
     password: Optional[str] = Field(default=None, max_length=128)

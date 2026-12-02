@@ -20,6 +20,7 @@ const ICONS = {
   usb: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 9V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v2"/><path d="M4 9h16"/><path d="M6 9V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v4"/></svg>',
   bluetooth: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></svg>',
   wifi: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0"/><circle cx="12" cy="20" r="1"/></svg>',
+  tailscale: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m6.7 7.3 3.1 3M17.3 7.3l-3.1 3M6.7 16.7l3.1-3M17.3 16.7l-3.1-3"/></svg>',
   lock: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   user: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>',
   users: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 20a5 5 0 0 1 5-5"/></svg>',
@@ -304,6 +305,8 @@ let wifiState = null;
 let wifiLastActivity = "";
 let wifiSelectedSsid = "";
 let wifiBusy = false;
+let tailscaleState = null;
+let tailscaleLastActivity = "";
 let adminAuthenticated = false;
 
 function statusClasses(available, powered) {
@@ -504,6 +507,69 @@ function renderWifiCard() {
   card.outerHTML = wifiCardHtml();
 }
 
+function tailscaleCardHtml() {
+  const info = tailscaleState || {};
+  const available = Boolean(info.available);
+  const active = Boolean(info.active);
+  const statusLabel = !available ? "Unavailable" : active ? "Active" : "Inactive";
+  const dotClass = !available ? "unknown" : active ? "online" : "offline";
+  const themeClass = !available ? "bt-unavailable" : active ? "bt-on" : "bt-off";
+  const cardClass = !available ? "card-unknown" : active ? "card-online" : "card-offline";
+  const hostname = info.hostname || "";
+  const ip = info.ip || "";
+  const peersOnline = Number.isFinite(Number(info.peers_online)) ? Number(info.peers_online) : 0;
+  const peersTotal = Number.isFinite(Number(info.peers_total)) ? Number(info.peers_total) : 0;
+  const peersLabel = info.summary || (peersTotal ? `${peersOnline} of ${peersTotal} online` : "—");
+  const hostLabel = [hostname, ip].filter(Boolean).join(" · ") || "Tailscale";
+  const note = !available
+    ? info.message || "Tailscale is not installed on this host."
+    : !active
+      ? info.message || "Tailscale is inactive."
+      : "";
+  const toggleClass = `bt-switch tailscale-switch${available ? "" : " disabled"}${adminAuthenticated ? "" : " hidden"}`;
+  const switchLabel = !available ? "Unavailable" : active ? "Active" : "Inactive";
+  return `
+    <article class="card usb-card wifi-card tailscale-card ${cardClass} ${themeClass}" id="tailscale-card">
+      <div class="card-head usb-head">
+        <div class="icon-wrap">${iconMarkup("tailscale")}</div>
+        <h2>Tailscale</h2>
+        <div class="status bt-status tailscale-status ${dotClass}"><span class="dot ${dotClass}"></span>${statusLabel}</div>
+      </div>
+      ${activityLine(tailscaleLastActivity, hostLabel)}
+      <div class="wifi-summary tailscale-summary">
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">Host</span>
+          <span class="wifi-summary-value">${escapeHtml(hostname || "—")}</span>
+        </div>
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">IP address</span>
+          <span class="wifi-summary-value">${escapeHtml(ip || "—")}</span>
+        </div>
+        <div class="wifi-summary-item">
+          <span class="wifi-summary-label">Peers</span>
+          <span class="wifi-summary-value">${escapeHtml(peersLabel)}</span>
+        </div>
+      </div>
+      ${note ? `<p class="bt-note">${escapeHtml(note)}</p>` : ""}
+      <p class="bt-error" id="tailscale-error"></p>
+      <div class="card-foot bt-foot">
+        <div class="latency">${escapeHtml(info.summary || statusLabel)}</div>
+        <label class="${toggleClass}" id="tailscale-control">
+          <input type="checkbox" class="tailscale-toggle-input" id="tailscale-toggle-input" role="switch" aria-label="Toggle Tailscale" ${active ? "checked" : ""} ${available ? "" : "disabled"}>
+          <span class="bt-switch-track"><span class="bt-switch-thumb"></span></span>
+          <span class="bt-switch-text">${switchLabel}</span>
+        </label>
+      </div>
+    </article>
+  `;
+}
+
+function syncTailscaleControls() {
+  const control = document.getElementById("tailscale-control");
+  if (!control) return;
+  control.classList.toggle("hidden", !adminAuthenticated);
+}
+
 function syncWifiControls() {
   const wrap = document.getElementById("wifi-select-wrap");
   if (!wrap) return;
@@ -513,6 +579,7 @@ function syncWifiControls() {
 async function syncAdminSession() {
   adminAuthenticated = await checkAdminSession();
   syncWifiControls();
+  syncTailscaleControls();
 }
 
 function setWifiBusy(busy) {
@@ -597,7 +664,7 @@ function renderUsbDrives(drives, lastActivity) {
   if (!grid) return;
   if (toolbar) toolbar.style.display = "";
   if (!drives || drives.length === 0) {
-    grid.innerHTML = emptyUsbCard(lastActivity) + bluetoothCardHtml() + wifiCardHtml();
+    grid.innerHTML = emptyUsbCard(lastActivity) + bluetoothCardHtml() + wifiCardHtml() + tailscaleCardHtml();
     return;
   }
   grid.innerHTML = drives.map((drive) => `
@@ -620,7 +687,7 @@ function renderUsbDrives(drives, lastActivity) {
         <button class="btn danger usb-unmount" type="button" id="${usbButtonId(drive.device)}" data-device="${escapeAttr(drive.device)}" data-mountpoint="${escapeAttr(drive.mountpoint)}">Unmount</button>
       </div>
     </article>
-  `).join("") + bluetoothCardHtml() + wifiCardHtml();
+  `).join("") + bluetoothCardHtml() + wifiCardHtml() + tailscaleCardHtml();
 }
 
 async function csrfHeader() {
@@ -772,7 +839,12 @@ function bindUsbGrid() {
       return;
     }
     const wifi = event.target.closest(".wifi-toggle-input");
-    if (wifi) setWifiPower(wifi.checked, wifi);
+    if (wifi) {
+      setWifiPower(wifi.checked, wifi);
+      return;
+    }
+    const tailscale = event.target.closest(".tailscale-toggle-input");
+    if (tailscale) setTailscaleActive(tailscale.checked, tailscale);
   });
 }
 
@@ -806,7 +878,7 @@ async function mountDrive() {
   await loadDashboard(true);
 }
 
-async function setFeaturePower(url, enabled, input, errorId, fallback) {
+async function setFeaturePower(url, enabled, input, errorId, fallback, body) {
   const error = document.getElementById(errorId);
   if (error) {
     error.textContent = "";
@@ -826,7 +898,7 @@ async function setFeaturePower(url, enabled, input, errorId, fallback) {
     const res = await fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify(body || { enabled }),
       credentials: "same-origin",
     });
     const data = await res.json().catch(() => ({}));
@@ -837,6 +909,9 @@ async function setFeaturePower(url, enabled, input, errorId, fallback) {
       bluetoothLastActivity = data.last_activity;
     } else if (url === "/api/wifi/power" && data.last_activity) {
       wifiLastActivity = data.last_activity;
+    } else if (url === "/api/admin/tailscale/toggle") {
+      if (data.tailscale) tailscaleState = data.tailscale;
+      if (data.last_activity) tailscaleLastActivity = data.last_activity;
     }
     await loadDashboard(true);
   } catch (err) {
@@ -861,6 +936,17 @@ function setBluetoothPower(enabled, input) {
 
 function setWifiPower(enabled, input) {
   return setFeaturePower("/api/wifi/power", enabled, input, "wifi-error", "Wi-Fi update failed");
+}
+
+function setTailscaleActive(active, input) {
+  return setFeaturePower(
+    "/api/admin/tailscale/toggle",
+    active,
+    input,
+    "tailscale-error",
+    "Tailscale update failed",
+    { state: active ? "on" : "off" }
+  );
 }
 
 function escapeHtml(value) {
@@ -896,6 +982,8 @@ async function loadDashboard(refresh = false) {
     bluetoothLastActivity = data.server?.bluetooth_last_activity || "";
     wifiState = data.server?.wifi || null;
     wifiLastActivity = data.server?.wifi_last_activity || "";
+    tailscaleState = data.server?.tailscale || data.tailscale || null;
+    tailscaleLastActivity = data.server?.tailscale_last_activity || "";
     renderUsbDrives(data.server?.usb_drives || [], data.server?.usb_last_activity || "");
     const waiting = [...(data.statuses || []), ...(data.website_statuses || [])]
       .some((item) => item.status === "unknown" && item.message === "Waiting for first check");

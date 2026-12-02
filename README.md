@@ -5,7 +5,7 @@ A lightweight, self-hosted control panel for a personal home server. It provides
 ## Features
 
 - Responsive dashboard for File Browser, FreeLLMAPI, Telegram Bot, personal websites, and extra apps you add
-- Connectivity section for USB drives, Bluetooth, and Wireless LAN with power toggles, connected devices, and last activity
+- Connectivity section for USB drives, Bluetooth, Wireless LAN, and Tailscale with power toggles, connected devices/peers, and last activity
 - Bluetooth power toggle also sets the adapter discoverable and pairable
 - Backend health checks over HTTP, HTTPS, or TCP (avoids browser CORS limits)
 - 24h/7d uptime history, latency bars, and sparklines from stored probe results
@@ -160,6 +160,7 @@ Admin (session cookie required):
 - `POST /api/wifi/power`
 - `POST /api/admin/wifi/rescan`
 - `POST /api/admin/wifi/connect`
+- `POST /api/admin/tailscale/toggle`
 - `POST /api/admin/icons`
 
 Mutating admin requests must send header `X-CSRF-Token` matching the `dashboard_csrf` cookie.

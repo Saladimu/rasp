@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -1188,6 +1189,203 @@ def set_wifi_power(enabled: bool) -> tuple[bool, str]:
     return True, output or f"Wi-Fi turned {'on' if enabled else 'off'}."
 
 
+_TAILSCALE_CACHE: dict[str, Any] = {"data": None, "ts": 0.0}
+_TAILSCALE_CACHE_TTL = 5.0
+_TAILSCALE_UNAVAILABLE_MESSAGE = "Tailscale is not installed on this host."
+_TAILSCALE_STATE_MESSAGES = {
+    "needslogin": "Tailscale needs login. Run 'tailscale up' on the host to authenticate.",
+    "needsmachineauth": "This device is waiting for approval in the Tailscale admin console.",
+    "stopped": "Tailscale is inactive.",
+}
+
+
+def _tailscale_hostname() -> str:
+    return (
+        settings.server_hostname.strip()
+        or _read_host_file("/etc/hostname")
+        or socket.gethostname()
+        or "rasp"
+    )
+
+
+def _tailscale_peer_summary(online: int, total: int) -> str:
+    if total <= 0:
+        return "No peers"
+    label = "peer" if total == 1 else "peers"
+    return f"{online} of {total} {label} online"
+
+
+def _tailscale_ipv4(ips: list[Any]) -> str:
+    values = [str(ip) for ip in ips if ip]
+    return next((ip for ip in values if ":" not in ip), values[0] if values else "")
+
+
+def _parse_tailscale_json(text: str) -> dict[str, Any] | None:
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    self_node = data.get("Self") if isinstance(data.get("Self"), dict) else {}
+    backend_state = str(data.get("BackendState") or "").strip()
+    active = backend_state.lower() == "running"
+    peers = data.get("Peer") or {}
+    if isinstance(peers, dict):
+        peer_values = [peer for peer in peers.values() if isinstance(peer, dict)]
+    elif isinstance(peers, list):
+        peer_values = [peer for peer in peers if isinstance(peer, dict)]
+    else:
+        peer_values = []
+    peers_online = sum(1 for peer in peer_values if peer.get("Online"))
+    hostname = str(self_node.get("HostName") or "").strip()
+    if not hostname:
+        dns_name = str(self_node.get("DNSName") or "").strip().rstrip(".")
+        hostname = dns_name.split(".", 1)[0] if dns_name else ""
+    ip = _tailscale_ipv4(self_node.get("TailscaleIPs") or [])
+    message = ""
+    if not active:
+        message = _TAILSCALE_STATE_MESSAGES.get(
+            backend_state.lower(), "Tailscale is inactive."
+        )
+    return {
+        "active": active,
+        "ip": ip,
+        "hostname": hostname,
+        "peers_online": peers_online,
+        "peers_total": len(peer_values),
+        "summary": _tailscale_peer_summary(peers_online, len(peer_values)),
+        "message": message,
+        "backend_state": backend_state,
+    }
+
+
+def _parse_tailscale_status_text(text: str, ip: str = "") -> dict[str, Any]:
+    body = text or ""
+    active = False
+    hostname = ""
+    first = re.search(r"^(\d+\.\d+\.\d+\.\d+)\s+(\S+)", body, re.MULTILINE)
+    if first:
+        ip = ip or first.group(1)
+        hostname = first.group(2)
+        active = True
+    if not ip:
+        fallback = re.search(r"\b(100\.\d{1,3}\.\d{1,3}\.\d{1,3})\b", body)
+        ip = fallback.group(1) if fallback else ""
+    lower = body.lower()
+    if "tailscale is stopped" in lower or "logged out" in lower:
+        active = False
+    peer_lines = [
+        line for line in body.splitlines()[1:]
+        if re.search(r"\b100\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", line)
+    ]
+    peers_online = sum(1 for line in peer_lines if re.search(r"\bactive\b", line, re.IGNORECASE))
+    return {
+        "active": active,
+        "ip": ip,
+        "hostname": hostname,
+        "peers_online": peers_online,
+        "peers_total": len(peer_lines),
+        "summary": _tailscale_peer_summary(peers_online, len(peer_lines)),
+        "message": "" if active else "Tailscale is inactive.",
+        "backend_state": "",
+    }
+
+
+def invalidate_tailscale_cache() -> None:
+    _TAILSCALE_CACHE["data"] = None
+    _TAILSCALE_CACHE["ts"] = 0.0
+
+
+def collect_tailscale() -> dict[str, Any]:
+    now = time.monotonic()
+    cached = _TAILSCALE_CACHE["data"]
+    if cached and now - _TAILSCALE_CACHE["ts"] < _TAILSCALE_CACHE_TTL:
+        return dict(cached)
+
+    info: dict[str, Any] = {
+        "available": False,
+        "active": False,
+        "ip": "",
+        "hostname": _tailscale_hostname(),
+        "peers_online": 0,
+        "peers_total": 0,
+        "summary": "Unavailable",
+        "message": _TAILSCALE_UNAVAILABLE_MESSAGE,
+        "backend_state": "",
+    }
+    if _host_stdout(["tailscale", "version"], timeout=4):
+        info["available"] = True
+        info["message"] = ""
+        status_json = _host_stdout(["tailscale", "status", "--json"], timeout=6)
+        parsed = _parse_tailscale_json(status_json) if status_json else None
+        if parsed:
+            info.update(parsed)
+        else:
+            status_text = _host_stdout(["tailscale", "status"], timeout=6) or ""
+            ip = _host_stdout(["tailscale", "ip", "-4"], timeout=4) or ""
+            info.update(_parse_tailscale_status_text(status_text, ip))
+        if not info["hostname"]:
+            info["hostname"] = _tailscale_hostname()
+        if not info["active"] and not info["message"]:
+            info["message"] = "Tailscale is inactive."
+    _TAILSCALE_CACHE["data"] = info
+    _TAILSCALE_CACHE["ts"] = now
+    return dict(info)
+
+
+def _tailscale_run(args: list[str], timeout: int = 20) -> tuple[bool, str]:
+    nsenter = shutil.which("nsenter")
+    command = args
+    if nsenter and os.path.exists("/proc/1/ns/mnt"):
+        command = [nsenter, "-t", "1", "-m", "-u", "-i", "-n", "--", *args]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"Tailscale command timed out after {timeout} seconds."
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"Could not run tailscale: {exc}"
+    output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
+    if result.returncode != 0:
+        return False, output or "Tailscale command failed."
+    return True, output
+
+
+def set_tailscale_active(enabled: bool) -> tuple[bool, str]:
+    invalidate_tailscale_cache()
+    if enabled:
+        _host_shell_result(
+            "systemctl start tailscaled 2>/dev/null || service tailscaled start 2>/dev/null || true",
+            timeout=20,
+        )
+        ok, output = _tailscale_run(["tailscale", "up"], timeout=30)
+        if not ok:
+            return False, output or "Could not bring Tailscale up."
+    else:
+        ok, output = _tailscale_run(["tailscale", "down"], timeout=15)
+        if not ok:
+            return False, output or "Could not bring Tailscale down."
+
+    fresh: dict[str, Any] = {}
+    for attempt in range(5):
+        invalidate_tailscale_cache()
+        fresh = collect_tailscale()
+        if bool(fresh.get("active")) == enabled:
+            break
+        if attempt < 4:
+            time.sleep(1)
+    if bool(fresh.get("active")) != enabled:
+        return False, output or "Tailscale state change was not applied."
+    record_tailscale_activity()
+    return True, output or f"Tailscale turned {'on' if enabled else 'off'}."
+
+
 def _get_parent_block_device(device: str) -> str:
     basename = os.path.basename(device or "")
     if not basename:
@@ -1518,6 +1716,14 @@ def get_wifi_last_activity() -> str:
     return _get_activity(_WIFI_ACTIVITY_KEY)
 
 
+def record_tailscale_activity() -> str:
+    return _record_activity("tailscale")
+
+
+def get_tailscale_last_activity() -> str:
+    return _get_activity("tailscale")
+
+
 def _is_hidden_mount(mountpoint: str) -> bool:
     hidden_at = _HIDDEN_MOUNTS.get(mountpoint)
     if hidden_at is None:
@@ -1630,6 +1836,8 @@ def collect_server_info() -> dict[str, Any]:
         fresh["bluetooth_last_activity"] = get_bluetooth_last_activity()
         fresh["wifi"] = collect_wifi()
         fresh["wifi_last_activity"] = get_wifi_last_activity()
+        fresh["tailscale"] = collect_tailscale()
+        fresh["tailscale_last_activity"] = get_tailscale_last_activity()
         _CACHE["data"] = fresh
         return fresh
 
@@ -1721,6 +1929,8 @@ def collect_server_info() -> dict[str, Any]:
         "bluetooth_last_activity": get_bluetooth_last_activity(),
         "wifi": collect_wifi(),
         "wifi_last_activity": get_wifi_last_activity(),
+        "tailscale": collect_tailscale(),
+        "tailscale_last_activity": get_tailscale_last_activity(),
     }
     _CACHE["data"] = result
     _CACHE["ts"] = now

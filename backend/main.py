@@ -39,6 +39,7 @@ from .models import (
     ReorderPayload,
     RunCommandEntryPayload,
     RunCommandPayload,
+    TailscaleTogglePayload,
     UnmountPayload,
     VisibilityPayload,
     WiFiConnectPayload,
@@ -421,6 +422,7 @@ async def dashboard() -> dict[str, Any]:
         "websites": [public_app(row) for row in site_rows],
         "statuses": app_statuses,
         "website_statuses": site_statuses,
+        "tailscale": get_tailscale_info(),
     }
 
 
@@ -750,6 +752,37 @@ def get_wifi_info() -> dict[str, Any]:
     from .serverinfo import collect_wifi
 
     return collect_wifi()
+
+
+def get_tailscale_info() -> dict[str, Any]:
+    from .serverinfo import collect_tailscale
+
+    return collect_tailscale()
+
+
+@app.post("/api/admin/tailscale/toggle")
+def toggle_tailscale(
+    payload: TailscaleTogglePayload, _: str = Depends(require_admin)
+) -> dict[str, Any]:
+    from .serverinfo import (
+        get_tailscale_last_activity,
+        set_tailscale_active,
+    )
+
+    enabled = payload.state == "on"
+    ok, message = set_tailscale_active(enabled)
+    if not ok:
+        raise HTTPException(status_code=400, detail=message)
+    _clear_server_cache()
+    info = get_tailscale_info()
+    return {
+        "ok": True,
+        "state": payload.state,
+        "active": bool(info.get("active")),
+        "message": message or f"Tailscale turned {'on' if enabled else 'off'}",
+        "tailscale": info,
+        "last_activity": get_tailscale_last_activity(),
+    }
 
 
 def _host_run_once(args: list[str], timeout: int):
