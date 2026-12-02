@@ -195,6 +195,7 @@ class WiFiPowerPayload(BaseModel):
 
 class TailscaleTogglePayload(BaseModel):
     state: str
+    password: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("state")
     @classmethod

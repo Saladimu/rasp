@@ -938,6 +938,37 @@ html[data-theme="light"] .stat.temp-unknown {
   margin-top: 12px;
 }
 
+.password-modal .modal-body {
+  display: grid;
+  gap: 10px;
+}
+
+.password-modal .modal-body p {
+  margin: 0;
+}
+
+.password-modal .tailscale-password-warning {
+  padding: 10px 12px;
+  border: 1px solid var(--warning-line);
+  border-radius: 12px;
+  background: var(--warning-bg);
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.password-modal label {
+  margin-top: 2px;
+}
+
+.password-modal input {
+  min-width: 0;
+}
+
+.password-modal .alert {
+  margin-top: 0;
+}
+
 .icon-wrap {
   width: 46px;
   height: 46px;

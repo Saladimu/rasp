@@ -939,14 +939,163 @@ function setWifiPower(enabled, input) {
 }
 
 function setTailscaleActive(active, input) {
+  if (!active) {
+    openTailscalePasswordModal(input);
+    return Promise.resolve();
+  }
   return setFeaturePower(
     "/api/admin/tailscale/toggle",
-    active,
+    true,
     input,
     "tailscale-error",
     "Tailscale update failed",
-    { state: active ? "on" : "off" }
+    { state: "on" }
   );
+}
+
+let tailscalePasswordBusy = false;
+let tailscalePendingInput = null;
+
+function setTailscaleCardError(message) {
+  const error = document.getElementById("tailscale-error");
+  if (!error) return;
+  error.textContent = message || "";
+  error.classList.toggle("show", Boolean(message));
+}
+
+function setTailscalePasswordError(message) {
+  const error = document.getElementById("tailscale-password-error");
+  if (!error) return;
+  error.textContent = message || "";
+  error.classList.toggle("show", Boolean(message));
+}
+
+function clearTailscalePasswordError() {
+  setTailscalePasswordError("");
+}
+
+function setTailscalePasswordBusy(busy) {
+  tailscalePasswordBusy = busy;
+  const confirm = document.getElementById("tailscale-password-confirm");
+  const cancel = document.getElementById("tailscale-password-cancel");
+  const input = document.getElementById("tailscale-password-input");
+  if (confirm) {
+    confirm.disabled = busy;
+    confirm.textContent = busy ? "Turning off…" : "Turn Off";
+  }
+  if (cancel) cancel.disabled = busy;
+  if (input) input.disabled = busy;
+}
+
+function openTailscalePasswordModal(input) {
+  const overlay = document.getElementById("tailscale-password-overlay");
+  const password = document.getElementById("tailscale-password-input");
+  if (!overlay || !password) {
+    if (input) input.checked = true;
+    setTailscaleCardError("Password confirmation is unavailable. Tailscale remains active.");
+    return;
+  }
+  tailscalePendingInput = input || null;
+  clearTailscalePasswordError();
+  setTailscaleCardError("");
+  password.value = "";
+  setTailscalePasswordBusy(false);
+  overlay.classList.remove("hidden");
+  requestAnimationFrame(() => password.focus());
+}
+
+function revertTailscaleSwitch() {
+  if (tailscalePendingInput) tailscalePendingInput.checked = true;
+}
+
+function closeTailscalePasswordModal() {
+  const overlay = document.getElementById("tailscale-password-overlay");
+  const password = document.getElementById("tailscale-password-input");
+  if (overlay) overlay.classList.add("hidden");
+  if (password) password.value = "";
+  clearTailscalePasswordError();
+  setTailscalePasswordBusy(false);
+  tailscalePendingInput = null;
+}
+
+function cancelTailscalePassword() {
+  if (tailscalePasswordBusy) return;
+  revertTailscaleSwitch();
+  closeTailscalePasswordModal();
+  setTailscaleCardError("Tailscale remains active. Turning it off was cancelled.");
+}
+
+async function turnTailscaleOff(password) {
+  const headers = Object.assign({ "Content-Type": "application/json" }, await csrfHeader());
+  const res = await fetch("/api/admin/tailscale/toggle", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ state: "off", password }),
+    credentials: "same-origin",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(errorDetail(data.detail, "Tailscale could not be turned off."));
+  }
+  if (data.tailscale) tailscaleState = data.tailscale;
+  if (data.last_activity) tailscaleLastActivity = data.last_activity;
+  await loadDashboard(true);
+}
+
+async function submitTailscalePassword() {
+  if (tailscalePasswordBusy) return;
+  const passwordEl = document.getElementById("tailscale-password-input");
+  const password = passwordEl ? passwordEl.value : "";
+  if (!password.trim()) {
+    setTailscalePasswordError("Admin password is required.");
+    if (passwordEl) passwordEl.focus();
+    return;
+  }
+  clearTailscalePasswordError();
+  setTailscalePasswordBusy(true);
+  try {
+    await turnTailscaleOff(password);
+    closeTailscalePasswordModal();
+  } catch (err) {
+    const message = err.message || "Tailscale could not be turned off.";
+    revertTailscaleSwitch();
+    setTailscalePasswordError(message);
+    setTailscaleCardError(message);
+    if (passwordEl) {
+      passwordEl.focus();
+      passwordEl.select();
+    }
+  } finally {
+    setTailscalePasswordBusy(false);
+  }
+}
+
+function bindTailscalePasswordModal() {
+  const overlay = document.getElementById("tailscale-password-overlay");
+  const confirm = document.getElementById("tailscale-password-confirm");
+  const cancel = document.getElementById("tailscale-password-cancel");
+  const password = document.getElementById("tailscale-password-input");
+  if (!overlay || !confirm || !cancel || !password) return;
+  cancel.addEventListener("click", (event) => {
+    event.preventDefault();
+    cancelTailscalePassword();
+  });
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) cancelTailscalePassword();
+  });
+  confirm.addEventListener("click", (event) => {
+    event.preventDefault();
+    submitTailscalePassword();
+  });
+  password.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submitTailscalePassword();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelTailscalePassword();
+    }
+  });
 }
 
 function escapeHtml(value) {
@@ -1033,6 +1182,7 @@ if ("serviceWorker" in navigator) {
 
 bindUsbGrid();
 bindConfirmModal();
+bindTailscalePasswordModal();
 renderClock();
 setInterval(renderClock, 1000);
 initTheme();

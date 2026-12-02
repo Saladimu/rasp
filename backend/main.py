@@ -762,7 +762,7 @@ def get_tailscale_info() -> dict[str, Any]:
 
 @app.post("/api/admin/tailscale/toggle")
 def toggle_tailscale(
-    payload: TailscaleTogglePayload, _: str = Depends(require_admin)
+    payload: TailscaleTogglePayload, username: str = Depends(require_admin)
 ) -> dict[str, Any]:
     from .serverinfo import (
         get_tailscale_last_activity,
@@ -770,6 +770,23 @@ def toggle_tailscale(
     )
 
     enabled = payload.state == "on"
+    if not enabled:
+        password = payload.password or ""
+        if not password.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Admin password is required to turn Tailscale off.",
+            )
+        with db_session() as conn:
+            user = row_to_dict(
+                conn.execute(
+                    "SELECT password_hash FROM admin_users WHERE username = ?",
+                    (username,),
+                ).fetchone()
+            )
+        if not user or not verify_password(password, user["password_hash"]):
+            raise HTTPException(status_code=403, detail="Invalid admin password.")
+
     ok, message = set_tailscale_active(enabled)
     if not ok:
         raise HTTPException(status_code=400, detail=message)
