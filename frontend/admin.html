@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=25">
+  <link rel="stylesheet" href="/static/style.css?v=26">
 </head>
 <body>
   <div class="shell">
@@ -196,6 +196,23 @@
             <details class="recipient-map">
               <summary>Telegram user mappings</summary>
               <p class="muted">Telegram bots cannot resolve private users by @username. Map the username to its numeric chat ID once, then reminders can use that @username.</p>
+              <div class="lookup-bar">
+                <button class="btn secondary" id="telegram-lookup" type="button">Lookup recent chat IDs</button>
+                <span class="muted" id="telegram-lookup-status"></span>
+              </div>
+              <div class="alert" id="telegram-lookup-error"></div>
+              <div class="alert success" id="telegram-lookup-ok"></div>
+              <div class="lookup-empty hidden" id="telegram-lookup-empty">
+                No <code>Incoming chat_id=</code> lines found in the last 20 log lines. Message the bot first &mdash; <code>telegram_llm_bot.py</code> logs <code>Incoming chat_id=</code> when a message arrives.
+              </div>
+              <div class="lookup-results hidden" id="telegram-lookup-results">
+                <table class="table">
+                  <thead>
+                    <tr><th>Chat ID</th><th>Username</th><th>Time</th><th></th></tr>
+                  </thead>
+                  <tbody id="telegram-lookup-table"></tbody>
+                </table>
+              </div>
               <form class="form" id="telegram-user-form">
                 <div class="alert" id="telegram-user-error"></div>
                 <div class="alert success" id="telegram-user-ok"></div>
@@ -385,6 +402,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=16"></script>
+  <script src="/static/admin.js?v=18"></script>
 </body>
 </html>

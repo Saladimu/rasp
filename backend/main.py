@@ -78,6 +78,13 @@ COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
 WIFI_INTERFACE = "wlan0"
 WIFI_ACTIVATION_TIMEOUT_SECONDS = 20
+TELEGRAM_LOG_COMMAND = (
+    'journalctl -u telegram-bot -n 20 --no-pager | grep "Incoming chat_id="'
+)
+TELEGRAM_LOG_TIMEOUT_SECONDS = 15
+TELEGRAM_LOGGED_CHAT_ID_RE = re.compile(r"chat_id=(-?\d+)")
+TELEGRAM_LOGGED_USERNAME_RE = re.compile(r"(?:username|user)=@?([A-Za-z0-9_]+)")
+TELEGRAM_LOG_TIMESTAMP_RE = re.compile(r"^([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})")
 WIFI_SCAN_TIMEOUT_SECONDS = 30
 REMINDER_LOOP_SECONDS = 20
 _reminder_recipient_warnings: dict[int, str] = {}
@@ -536,6 +543,63 @@ def delete_telegram_recipient(recipient_id: int) -> None:
         cursor = conn.execute("DELETE FROM telegram_recipients WHERE id = ?", (recipient_id,))
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Telegram recipient mapping not found.")
+
+
+def parse_telegram_chat_id_line(line: str) -> dict[str, Any] | None:
+    chat_match = TELEGRAM_LOGGED_CHAT_ID_RE.search(line)
+    if not chat_match:
+        return None
+    username_match = TELEGRAM_LOGGED_USERNAME_RE.search(line)
+    timestamp_match = TELEGRAM_LOG_TIMESTAMP_RE.match(line.strip())
+    return {
+        "chat_id": chat_match.group(1),
+        "username": f"@{username_match.group(1)}" if username_match else "",
+        "timestamp": timestamp_match.group(1) if timestamp_match else "",
+        "raw": line.strip(),
+    }
+
+
+def fetch_recent_telegram_chat_ids() -> dict[str, Any]:
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            [*_host_shell_prefix(), "/bin/sh", "-c", TELEGRAM_LOG_COMMAND],
+            capture_output=True,
+            text=True,
+            timeout=TELEGRAM_LOG_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "entries": [],
+            "count": 0,
+            "message": "Timed out while reading the telegram-bot journal.",
+        }
+    except OSError as exc:
+        return {
+            "ok": False,
+            "entries": [],
+            "count": 0,
+            "message": f"Could not read the telegram-bot journal: {exc}",
+        }
+
+    # grep exits 1 when there are no matching lines, which is not an error here.
+    if result.returncode not in (0, 1):
+        output = (result.stderr or result.stdout or "").strip()
+        message = output.splitlines()[-1] if output else "Could not read telegram-bot logs."
+        return {"ok": False, "entries": [], "count": 0, "message": message}
+
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for line in reversed(result.stdout.splitlines()):
+        entry = parse_telegram_chat_id_line(line)
+        if not entry or entry["chat_id"] in seen:
+            continue
+        seen.add(entry["chat_id"])
+        entries.append(entry)
+    return {"ok": True, "entries": entries, "count": len(entries), "message": ""}
 
 
 def resolve_reminder_chat_id(recipient: str | None, default_chat_id: str | None) -> str | None:
@@ -1510,6 +1574,11 @@ def remove_run_command(command_id: int, _: str = Depends(require_admin)) -> dict
 @app.get("/api/admin/telegram-recipients")
 def admin_list_telegram_recipients(_: str = Depends(require_admin)) -> dict[str, Any]:
     return {"recipients": fetch_telegram_recipients()}
+
+
+@app.get("/api/admin/telegram-recipients/lookup")
+def admin_lookup_telegram_chat_ids(_: str = Depends(require_admin)) -> dict[str, Any]:
+    return fetch_recent_telegram_chat_ids()
 
 
 @app.post("/api/admin/telegram-recipients")

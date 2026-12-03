@@ -883,6 +883,108 @@ async function loadTelegramRecipients() {
   setAlert("telegram-user-error", "");
 }
 
+function clearTelegramLookup() {
+  const table = document.getElementById("telegram-lookup-table");
+  const results = document.getElementById("telegram-lookup-results");
+  const empty = document.getElementById("telegram-lookup-empty");
+  if (table) table.innerHTML = "";
+  if (results) results.classList.add("hidden");
+  if (empty) empty.classList.add("hidden");
+}
+
+function renderTelegramLookup(entries) {
+  const table = document.getElementById("telegram-lookup-table");
+  const results = document.getElementById("telegram-lookup-results");
+  const empty = document.getElementById("telegram-lookup-empty");
+  if (!table || !results || !empty) return;
+  const items = Array.isArray(entries) ? entries : [];
+  if (!items.length) {
+    table.innerHTML = "";
+    results.classList.add("hidden");
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+  results.classList.remove("hidden");
+  table.innerHTML = items.map((entry) => `
+    <tr>
+      <td><code>${escapeHtml(entry.chat_id || "")}</code></td>
+      <td>${entry.username ? escapeHtml(entry.username) : '<span class="muted">Not logged</span>'}</td>
+      <td>${entry.timestamp ? escapeHtml(entry.timestamp) : '<span class="muted">&mdash;</span>'}</td>
+      <td class="actions">
+        <button class="btn secondary" type="button"
+          data-apply-chat-id="${escapeHtml(entry.chat_id || "")}"
+          data-apply-username="${escapeHtml(entry.username || "")}">Apply</button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+async function lookupTelegramChatIds() {
+  const button = document.getElementById("telegram-lookup");
+  const status = document.getElementById("telegram-lookup-status");
+  if (!button || !status) return;
+  button.disabled = true;
+  button.textContent = "Looking up…";
+  status.textContent = "Reading the telegram-bot journal…";
+  setAlert("telegram-lookup-error", "");
+  setAlert("telegram-lookup-ok", "");
+  try {
+    const data = await api("/api/admin/telegram-recipients/lookup");
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    if (!data.ok) {
+      clearTelegramLookup();
+      status.textContent = "";
+      setAlert("telegram-lookup-error", data.message || "Could not read telegram-bot logs.");
+      return;
+    }
+    renderTelegramLookup(entries);
+    if (!entries.length) {
+      status.textContent = "";
+    } else {
+      status.textContent = `Found ${entries.length} recent chat ID${entries.length === 1 ? "" : "s"}.`;
+    }
+  } catch (err) {
+    clearTelegramLookup();
+    status.textContent = "";
+    setAlert("telegram-lookup-error", err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Lookup recent chat IDs";
+  }
+}
+
+function applyTelegramLookupEntry(chatId, username) {
+  const form = document.getElementById("telegram-user-form");
+  if (!form) return;
+  const existing = username
+    ? lastTelegramRecipients.find(
+        (item) => item.username.toLowerCase() === username.toLowerCase()
+      )
+    : null;
+  if (existing) {
+    editTelegramRecipient(existing);
+  } else {
+    resetTelegramRecipientForm();
+    form.username.value = username;
+  }
+  form.chat_id.value = chatId;
+  setAlert("telegram-user-error", "");
+  setAlert("telegram-user-ok", "Lookup entry loaded into the mapping form.");
+  form.username.focus();
+}
+
+document.getElementById("telegram-lookup").addEventListener("click", lookupTelegramChatIds);
+
+document.getElementById("telegram-lookup-table").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-apply-chat-id]");
+  if (!button) return;
+  applyTelegramLookupEntry(
+    button.getAttribute("data-apply-chat-id") || "",
+    button.getAttribute("data-apply-username") || ""
+  );
+});
+
 document.getElementById("telegram-user-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
