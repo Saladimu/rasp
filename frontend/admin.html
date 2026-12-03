@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=26">
+  <link rel="stylesheet" href="/static/style.css?v=27">
 </head>
 <body>
   <div class="shell">
@@ -164,9 +164,9 @@
                 <input name="recipient" maxlength="64" placeholder="@M4rtin5abera or 123456789">
               </label>
               <div class="row">
-                <label>Target date
-                  <input type="date" id="reminder-date-picker" aria-label="Pick reminder date" required>
-                  <span class="muted" id="reminder-date-preview">Select a date (shown as DD-MM-YY)</span>
+                <label>Target date (DD-MM-YY)
+                  <input type="text" id="reminder-date-input" name="target_date" placeholder="DD-MM-YY" maxlength="8" inputmode="numeric" autocomplete="off" pattern="\d{2}-\d{2}-\d{2}" aria-label="Reminder target date in DD-MM-YY format" required>
+                  <span class="muted" id="reminder-date-preview">Enter the date as DD-MM-YY.</span>
                 </label>
                 <label>Target time (24-hour) <input type="time" name="target_time" required></label>
               </div>
@@ -402,6 +402,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=18"></script>
+  <script src="/static/admin.js?v=19"></script>
 </body>
 </html>

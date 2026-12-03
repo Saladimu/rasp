@@ -600,25 +600,52 @@ document.getElementById("alert-test-btn").addEventListener("click", async () => 
   }
 });
 
-function isoDateToDdMmYy(value) {
-  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return "";
-  return `${match[3]}-${match[2]}-${match[1].slice(-2)}`;
+function normalizeReminderDateInput(value) {
+  const digits = String(value || "").replace(/\D/g, "").slice(0, 6);
+  const parts = [digits.slice(0, 2)];
+  if (digits.length > 2) parts.push(digits.slice(2, 4));
+  if (digits.length > 4) parts.push(digits.slice(4, 6));
+  return parts.filter(Boolean).join("-");
 }
 
-function ddMmYyToIsoDate(value) {
-  const match = String(value || "").match(/^(\d{2})-(\d{2})-(\d{2})$/);
+function parseReminderDate(value) {
+  const text = normalizeReminderDateInput(value);
+  const match = text.match(/^(\d{2})-(\d{2})-(\d{2})$/);
   if (!match) return "";
-  return `20${match[3]}-${match[2]}-${match[1]}`;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const shortYear = Number(match[3]);
+  const year = shortYear <= 68 ? 2000 + shortYear : 1900 + shortYear;
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return "";
+  }
+  return text;
 }
 
 function updateReminderDatePreview() {
-  const picker = document.getElementById("reminder-date-picker");
+  const input = document.getElementById("reminder-date-input");
   const preview = document.getElementById("reminder-date-preview");
-  const formatted = isoDateToDdMmYy(picker.value);
-  preview.textContent = formatted
-    ? `Selected: ${formatted} (DD-MM-YY)`
-    : "Select a date (shown as DD-MM-YY)";
+  if (!input || !preview) return "";
+  const normalized = normalizeReminderDateInput(input.value);
+  if (input.value !== normalized) input.value = normalized;
+  if (!normalized) {
+    preview.textContent = "Enter the date as DD-MM-YY.";
+    preview.classList.remove("date-error");
+    return "";
+  }
+  const formatted = parseReminderDate(normalized);
+  if (!formatted) {
+    preview.textContent = "Use a valid date in DD-MM-YY format.";
+    preview.classList.add("date-error");
+    return "";
+  }
+  preview.textContent = `Selected: ${formatted} (DD-MM-YY)`;
+  preview.classList.remove("date-error");
   return formatted;
 }
 
@@ -723,7 +750,7 @@ function resetReminderForm() {
   form.target_time.value = "";
   form.recurring.checked = false;
   form.active.checked = true;
-  document.getElementById("reminder-date-picker").value = "";
+  document.getElementById("reminder-date-input").value = "";
   updateReminderDatePreview();
   document.getElementById("reminder-submit").textContent = "Add Reminder";
   document.getElementById("reminder-cancel").classList.add("hidden");
@@ -737,7 +764,7 @@ function editReminder(reminder) {
   form.target_time.value = reminder.target_time;
   form.recurring.checked = Boolean(reminder.recurring);
   form.active.checked = Boolean(reminder.active);
-  document.getElementById("reminder-date-picker").value = ddMmYyToIsoDate(reminder.target_date);
+  document.getElementById("reminder-date-input").value = reminder.target_date;
   updateReminderDatePreview();
   document.getElementById("reminder-submit").textContent = "Save Reminder";
   document.getElementById("reminder-cancel").classList.remove("hidden");
@@ -746,7 +773,7 @@ function editReminder(reminder) {
   form.message.focus();
 }
 
-document.getElementById("reminder-date-picker").addEventListener("change", updateReminderDatePreview);
+document.getElementById("reminder-date-input").addEventListener("input", updateReminderDatePreview);
 document
   .getElementById("reminder-recipient-select")
   .addEventListener("change", syncReminderRecipientCustom);
@@ -755,9 +782,10 @@ document.getElementById("reminder-form").addEventListener("submit", async (event
   event.preventDefault();
   const form = event.currentTarget;
   const targetDate = updateReminderDatePreview();
-  if (!/^\d{2}-\d{2}-\d{2}$/.test(targetDate)) {
-    setAlert("reminder-error", "Pick a target date.");
+  if (!targetDate) {
+    setAlert("reminder-error", "Enter a valid target date in DD-MM-YY format.");
     setAlert("reminder-ok", "");
+    document.getElementById("reminder-date-input").focus();
     return;
   }
   const editing = Boolean(form.id.value);
