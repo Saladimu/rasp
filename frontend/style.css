@@ -1110,6 +1110,26 @@ input, textarea, select {
   width: auto;
 }
 
+.recipient-map {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.recipient-map summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.recipient-map .form {
+  margin-top: 12px;
+}
+
+.recipient-map .table {
+  margin-top: 10px;
+}
+
 .admin-wrap {
   margin-top: 20px;
   padding: 8px 4px 24px;

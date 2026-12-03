@@ -274,14 +274,14 @@ async def send_test_alert() -> dict[str, Any]:
     return {"ok": True}
 
 
-async def send_reminder(message: str) -> bool:
+async def send_reminder(message: str, chat_id: str | None = None) -> bool:
     cfg = load_alert_settings()
     token = cfg.get("telegram_bot_token")
-    chat_id = cfg.get("telegram_chat_id")
-    if not token or not chat_id:
+    target = str(chat_id or cfg.get("telegram_chat_id") or "").strip()
+    if not token or not target:
         return False
     text = f"Reminder\n{message}"
-    return await _send_telegram(token, chat_id, text)
+    return await _send_telegram(token, target, text)
 
 
 async def _send_telegram(token: str, chat_id: str, text: str) -> bool:

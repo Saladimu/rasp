@@ -8,6 +8,8 @@ from .command_safety import CommandNotAllowed, ensure_command_allowed
 
 REMINDER_DATE_RE = re.compile(r"^\d{2}-\d{2}-\d{2}$")
 REMINDER_TIME_RE = re.compile(r"^\d{2}:\d{2}$")
+TELEGRAM_CHAT_ID_RE = re.compile(r"^-?\d{1,64}$")
+TELEGRAM_USERNAME_RE = re.compile(r"^@?[A-Za-z][A-Za-z0-9_]{0,63}$")
 
 ALLOWED_ICONS = {
     "folder",
@@ -139,6 +141,7 @@ class ReminderPayload(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
     target_date: str = Field(min_length=8, max_length=8)
     target_time: str = Field(min_length=5, max_length=5)
+    recipient: str = Field(default="", max_length=64)
     recurring: bool = False
     active: bool = True
 
@@ -172,6 +175,39 @@ class ReminderPayload(BaseModel):
             datetime.strptime(text, "%H:%M")
         except ValueError as exc:
             raise ValueError("Target time must be a valid HH:MM time.") from exc
+        return text
+
+    @field_validator("recipient")
+    @classmethod
+    def validate_recipient(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            return ""
+        if TELEGRAM_CHAT_ID_RE.fullmatch(text):
+            return text
+        if TELEGRAM_USERNAME_RE.fullmatch(text):
+            return text if text.startswith("@") else f"@{text}"
+        raise ValueError("Recipient must be an @username or a numeric chat ID.")
+
+
+class TelegramRecipientPayload(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    chat_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, value: str) -> str:
+        text = value.strip()
+        if not TELEGRAM_USERNAME_RE.fullmatch(text):
+            raise ValueError("Username must look like @name.")
+        return text.lstrip("@")
+
+    @field_validator("chat_id")
+    @classmethod
+    def validate_chat_id(cls, value: str) -> str:
+        text = value.strip()
+        if not TELEGRAM_CHAT_ID_RE.fullmatch(text):
+            raise ValueError("Chat ID must be numeric.")
         return text
 
 

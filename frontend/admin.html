@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=23">
+  <link rel="stylesheet" href="/static/style.css?v=24">
 </head>
 <body>
   <div class="shell">
@@ -154,6 +154,10 @@
               <div class="alert success" id="reminder-ok"></div>
               <input type="hidden" name="id" value="">
               <label>Message <textarea name="message" rows="2" maxlength="1000" placeholder="Water the plants" required></textarea></label>
+              <label>Telegram user / chat ID
+                <input name="recipient" maxlength="64" placeholder="@M4rtin5abera or 123456789 (blank = alert chat ID)">
+                <span class="muted">Use a numeric chat ID directly, or map a @username below.</span>
+              </label>
               <div class="row">
                 <label>Target date
                   <input type="date" id="reminder-date-picker" aria-label="Pick reminder date" required>
@@ -174,6 +178,7 @@
                 <thead>
                   <tr>
                     <th>Message</th>
+                    <th>Recipient</th>
                     <th>Schedule</th>
                     <th>Recurring</th>
                     <th>Active</th>
@@ -183,6 +188,27 @@
                 <tbody id="reminder-table"></tbody>
               </table>
             </form>
+            <details class="recipient-map">
+              <summary>Telegram user mappings</summary>
+              <p class="muted">Telegram bots cannot resolve private users by @username. Map the username to its numeric chat ID once, then reminders can use that @username.</p>
+              <form class="form" id="telegram-user-form">
+                <div class="alert" id="telegram-user-error"></div>
+                <div class="alert success" id="telegram-user-ok"></div>
+                <div class="row">
+                  <label>Telegram username <input name="username" placeholder="@M4rtin5abera" maxlength="64" required></label>
+                  <label>Numeric chat ID <input name="chat_id" placeholder="123456789" maxlength="64" required></label>
+                </div>
+                <div class="actions">
+                  <button class="btn" type="submit">Save mapping</button>
+                </div>
+              </form>
+              <table class="table">
+                <thead>
+                  <tr><th>Username</th><th>Chat ID</th><th></th></tr>
+                </thead>
+                <tbody id="telegram-user-table"></tbody>
+              </table>
+            </details>
           </div>
         </section>
 
@@ -352,6 +378,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=14"></script>
+  <script src="/static/admin.js?v=15"></script>
 </body>
 </html>

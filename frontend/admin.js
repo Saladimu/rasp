@@ -3,6 +3,7 @@ let lastApps = [];
 let lastWebsites = [];
 let lastRunCommands = [];
 let lastReminders = [];
+let lastTelegramRecipients = [];
 
 function show(el, on) {
   el.classList.toggle("hidden", !on);
@@ -239,6 +240,7 @@ async function enterAdmin(username) {
   await loadAlertSettings();
   await loadHealthcheckHosts();
   await loadReminders();
+  await loadTelegramRecipients();
 }
 
 document.getElementById("login-form").addEventListener("submit", async (event) => {
@@ -629,6 +631,7 @@ function renderReminders() {
         <strong>${escapeHtml(reminder.message)}</strong><br>
         <span class="muted">${reminder.last_sent_slot ? `Last sent ${escapeHtml(reminder.last_sent_slot)}` : "Not sent yet"}</span>
       </td>
+      <td>${reminder.recipient ? escapeHtml(reminder.recipient) : '<span class="muted">Default</span>'}</td>
       <td>${escapeHtml(reminder.target_date)} ${escapeHtml(reminder.target_time)}</td>
       <td>${reminder.recurring ? "Daily" : "Once"}</td>
       <td>
@@ -642,7 +645,7 @@ function renderReminders() {
         <button class="btn danger" data-delete-reminder="${reminder.id}" type="button">Delete</button>
       </td>
     </tr>
-  `).join("") || `<tr><td colspan="5" class="muted">No reminders yet.</td></tr>`;
+  `).join("") || `<tr><td colspan="6" class="muted">No reminders yet.</td></tr>`;
 }
 
 async function loadReminders() {
@@ -656,6 +659,7 @@ function resetReminderForm() {
   const form = document.getElementById("reminder-form");
   form.id.value = "";
   form.message.value = "";
+  form.recipient.value = "";
   form.target_time.value = "";
   form.recurring.checked = false;
   form.active.checked = true;
@@ -669,6 +673,7 @@ function editReminder(reminder) {
   const form = document.getElementById("reminder-form");
   form.id.value = reminder.id;
   form.message.value = reminder.message;
+  form.recipient.value = reminder.recipient || "";
   form.target_time.value = reminder.target_time;
   form.recurring.checked = Boolean(reminder.recurring);
   form.active.checked = Boolean(reminder.active);
@@ -697,6 +702,7 @@ document.getElementById("reminder-form").addEventListener("submit", async (event
     message: form.message.value,
     target_date: targetDate,
     target_time: form.target_time.value.slice(0, 5),
+    recipient: form.recipient.value.trim(),
     recurring: form.recurring.checked,
     active: form.active.checked
   };
@@ -761,6 +767,74 @@ document.getElementById("reminder-table").addEventListener("change", async (even
       await loadReminders();
     } catch (_reloadErr) {}
     setAlert("reminder-error", err.message);
+  }
+});
+
+function renderTelegramRecipients() {
+  const body = document.getElementById("telegram-user-table");
+  if (!body) return;
+  body.innerHTML = lastTelegramRecipients.map((recipient) => `
+    <tr>
+      <td>${escapeHtml(recipient.username)}</td>
+      <td>${escapeHtml(recipient.chat_id)}</td>
+      <td class="actions">
+        <button class="btn secondary" type="button" data-use-telegram-user="${escapeHtml(recipient.username)}">Use</button>
+        <button class="btn danger" type="button" data-delete-telegram-user="${recipient.id}">Delete</button>
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="3" class="muted">No mappings yet.</td></tr>`;
+}
+
+async function loadTelegramRecipients() {
+  const data = await api("/api/admin/telegram-recipients");
+  lastTelegramRecipients = data.recipients || [];
+  renderTelegramRecipients();
+  setAlert("telegram-user-error", "");
+}
+
+document.getElementById("telegram-user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    await api("/api/admin/telegram-recipients", {
+      method: "POST",
+      body: JSON.stringify({
+        username: form.username.value,
+        chat_id: form.chat_id.value
+      })
+    });
+    form.username.value = "";
+    form.chat_id.value = "";
+    await loadTelegramRecipients();
+    setAlert("telegram-user-error", "");
+    setAlert("telegram-user-ok", "Mapping saved.");
+  } catch (err) {
+    setAlert("telegram-user-ok", "");
+    setAlert("telegram-user-error", err.message);
+  }
+});
+
+document.getElementById("telegram-user-table").addEventListener("click", async (event) => {
+  const useName = event.target.getAttribute("data-use-telegram-user");
+  if (useName) {
+    const input = document.querySelector('#reminder-form input[name="recipient"]');
+    if (input) {
+      input.value = useName;
+      input.focus();
+    }
+    return;
+  }
+  const deleteId = event.target.getAttribute("data-delete-telegram-user");
+  if (!deleteId) return;
+  if (!window.confirm("Delete this Telegram user mapping?")) return;
+  try {
+    await api(`/api/admin/telegram-recipients/${deleteId}`, { method: "DELETE" });
+    await loadTelegramRecipients();
+    setAlert("telegram-user-error", "");
+    setAlert("telegram-user-ok", "Mapping deleted.");
+  } catch (err) {
+    setAlert("telegram-user-ok", "");
+    setAlert("telegram-user-error", err.message);
   }
 });
 

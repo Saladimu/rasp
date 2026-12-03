@@ -40,6 +40,7 @@ from .command_safety import CommandNotAllowed, ensure_command_allowed
 from .health import cache_for, check_apps, close_http_client, empty_status
 from .history import delete_history, overall_uptime, summaries_for
 from .models import (
+    TELEGRAM_CHAT_ID_RE,
     AlertSettingsPayload,
     AppPayload,
     BluetoothPowerPayload,
@@ -51,6 +52,7 @@ from .models import (
     RunCommandEntryPayload,
     RunCommandPayload,
     TailscaleTogglePayload,
+    TelegramRecipientPayload,
     UnmountPayload,
     VisibilityPayload,
     WiFiConnectPayload,
@@ -78,6 +80,7 @@ WIFI_INTERFACE = "wlan0"
 WIFI_ACTIVATION_TIMEOUT_SECONDS = 20
 WIFI_SCAN_TIMEOUT_SECONDS = 30
 REMINDER_LOOP_SECONDS = 20
+_reminder_recipient_warnings: dict[int, str] = {}
 
 logger = logging.getLogger(__name__)
 
@@ -335,6 +338,7 @@ def public_reminder(row: dict[str, Any]) -> dict[str, Any]:
         "message": row["message"],
         "target_date": row["target_date"],
         "target_time": row["target_time"],
+        "recipient": row.get("recipient") or "",
         "recurring": bool(row["recurring"]),
         "active": bool(row["active"]),
         "last_sent_slot": row.get("last_sent_slot"),
@@ -364,13 +368,14 @@ def insert_reminder(payload: ReminderPayload) -> dict[str, Any]:
     with db_session() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO reminders (message, target_date, target_time, recurring, active)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO reminders (message, target_date, target_time, recipient, recurring, active)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.message,
                 payload.target_date,
                 payload.target_time,
+                payload.recipient or None,
                 1 if payload.recurring else 0,
                 1 if payload.active else 0,
             ),
@@ -387,7 +392,7 @@ def update_reminder(reminder_id: int, payload: ReminderPayload) -> dict[str, Any
         conn.execute(
             """
             UPDATE reminders SET
-                message = ?, target_date = ?, target_time = ?, recurring = ?, active = ?,
+                message = ?, target_date = ?, target_time = ?, recipient = ?, recurring = ?, active = ?,
                 last_sent_slot = NULL, updated_at = datetime('now')
             WHERE id = ?
             """,
@@ -395,12 +400,14 @@ def update_reminder(reminder_id: int, payload: ReminderPayload) -> dict[str, Any
                 payload.message,
                 payload.target_date,
                 payload.target_time,
+                payload.recipient or None,
                 1 if payload.recurring else 0,
                 1 if payload.active else 0,
                 reminder_id,
             ),
         )
         row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+    _reminder_recipient_warnings.pop(reminder_id, None)
     return public_reminder(dict(row))
 
 
@@ -409,6 +416,7 @@ def delete_reminder(reminder_id: int) -> None:
         cursor = conn.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Reminder not found.")
+    _reminder_recipient_warnings.pop(reminder_id, None)
 
 
 def set_reminder_active(reminder_id: int, active: bool | None = None) -> dict[str, Any]:
@@ -430,7 +438,74 @@ def set_reminder_active(reminder_id: int, active: bool | None = None) -> dict[st
                 (1 if desired else 0, reminder_id),
             )
         updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+    _reminder_recipient_warnings.pop(reminder_id, None)
     return public_reminder(dict(updated))
+
+
+def public_telegram_recipient(row: dict[str, Any]) -> dict[str, Any]:
+    username = str(row["username"])
+    return {
+        "id": row["id"],
+        "username": username if username.startswith("@") else f"@{username}",
+        "chat_id": row["chat_id"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def fetch_telegram_recipients() -> list[dict[str, Any]]:
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT * FROM telegram_recipients ORDER BY username COLLATE NOCASE, id"
+        ).fetchall()
+    return [public_telegram_recipient(dict(row)) for row in rows]
+
+
+def upsert_telegram_recipient(payload: TelegramRecipientPayload) -> dict[str, Any]:
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO telegram_recipients (username, chat_id)
+            VALUES (?, ?)
+            ON CONFLICT(username) DO UPDATE SET
+                chat_id = excluded.chat_id,
+                updated_at = datetime('now')
+            """,
+            (payload.username, payload.chat_id),
+        )
+        row = conn.execute(
+            "SELECT * FROM telegram_recipients WHERE username = ?",
+            (payload.username,),
+        ).fetchone()
+    return public_telegram_recipient(dict(row))
+
+
+def delete_telegram_recipient(recipient_id: int) -> None:
+    with db_session() as conn:
+        cursor = conn.execute("DELETE FROM telegram_recipients WHERE id = ?", (recipient_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Telegram recipient mapping not found.")
+
+
+def resolve_reminder_chat_id(recipient: str | None, default_chat_id: str | None) -> str | None:
+    value = (recipient or "").strip()
+    if not value:
+        return (default_chat_id or "").strip() or None
+    if TELEGRAM_CHAT_ID_RE.fullmatch(value):
+        return value
+    username = value[1:] if value.startswith("@") else value
+    try:
+        with db_session() as conn:
+            row = conn.execute(
+                "SELECT chat_id FROM telegram_recipients WHERE username = ?",
+                (username,),
+            ).fetchone()
+    except Exception:
+        logger.warning("Telegram recipient lookup failed for %s", value, exc_info=True)
+        return None
+    if not row:
+        return None
+    return str(row["chat_id"]).strip() or None
 
 
 def claim_reminder_slot(reminder_id: int, slot: str) -> bool:
@@ -485,10 +560,11 @@ def mark_reminder_sent(
 
 async def process_due_reminders() -> None:
     cfg = load_alert_settings()
-    if not (cfg.get("telegram_bot_token") and cfg.get("telegram_chat_id")):
+    if not cfg.get("telegram_bot_token"):
         return
     tz = _reminder_timezone(cfg)
     now_local = datetime.now(tz).replace(tzinfo=None)
+    default_chat_id = cfg.get("telegram_chat_id") or ""
     due: list[tuple[datetime, dict[str, Any]]] = []
     for reminder in await asyncio.to_thread(fetch_reminders, True):
         moment = _parse_reminder_moment(reminder["target_date"], reminder["target_time"])
@@ -499,10 +575,26 @@ async def process_due_reminders() -> None:
         slot = f"{reminder['target_date']} {reminder['target_time']}"
         if not await asyncio.to_thread(claim_reminder_slot, reminder["id"], slot):
             continue
-        if not await send_reminder(reminder["message"]):
+        chat_id = await asyncio.to_thread(
+            resolve_reminder_chat_id,
+            reminder.get("recipient"),
+            default_chat_id,
+        )
+        if not chat_id:
+            if _reminder_recipient_warnings.get(reminder["id"]) != slot:
+                logger.warning(
+                    "Reminder %s skipped: Telegram recipient %s is not mapped to a chat ID",
+                    reminder["id"],
+                    reminder.get("recipient") or "(default)",
+                )
+                _reminder_recipient_warnings[reminder["id"]] = slot
+            await asyncio.to_thread(release_reminder_slot, reminder["id"], slot)
+            continue
+        if not await send_reminder(reminder["message"], chat_id):
             await asyncio.to_thread(release_reminder_slot, reminder["id"], slot)
             logger.warning("Reminder %s could not be delivered via Telegram", reminder["id"])
             continue
+        _reminder_recipient_warnings.pop(reminder["id"], None)
         recurring = bool(reminder["recurring"])
         next_date = ""
         if recurring:
@@ -1361,6 +1453,25 @@ def edit_run_command(
 @app.delete("/api/admin/run-commands/{command_id}")
 def remove_run_command(command_id: int, _: str = Depends(require_admin)) -> dict[str, Any]:
     delete_run_command(command_id)
+    return {"ok": True}
+
+
+@app.get("/api/admin/telegram-recipients")
+def admin_list_telegram_recipients(_: str = Depends(require_admin)) -> dict[str, Any]:
+    return {"recipients": fetch_telegram_recipients()}
+
+
+@app.post("/api/admin/telegram-recipients")
+def save_telegram_recipient(
+    payload: TelegramRecipientPayload,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    return {"recipient": upsert_telegram_recipient(payload)}
+
+
+@app.delete("/api/admin/telegram-recipients/{recipient_id}")
+def remove_telegram_recipient(recipient_id: int, _: str = Depends(require_admin)) -> dict[str, Any]:
+    delete_telegram_recipient(recipient_id)
     return {"ok": True}
 
 

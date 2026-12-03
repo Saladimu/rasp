@@ -103,6 +103,15 @@ def init_db() -> None:
                 recurring INTEGER NOT NULL DEFAULT 0,
                 active INTEGER NOT NULL DEFAULT 1,
                 last_sent_slot TEXT,
+                recipient TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS telegram_recipients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                chat_id TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
@@ -120,6 +129,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE apps ADD COLUMN kind TEXT NOT NULL DEFAULT 'application'")
         if "visible" not in columns:
             conn.execute("ALTER TABLE apps ADD COLUMN visible INTEGER NOT NULL DEFAULT 1")
+        reminder_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()
+        }
+        if "recipient" not in reminder_columns:
+            conn.execute("ALTER TABLE reminders ADD COLUMN recipient TEXT")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_apps_kind_order ON apps(kind, display_order, id)"
         )

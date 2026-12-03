@@ -17,16 +17,35 @@ _USB_CACHE: dict[str, Any] = {"data": None, "ts": 0.0}
 _USB_CACHE_TTL = 5.0
 _HIDDEN_MOUNTS: dict[str, float] = {}
 _HIDDEN_TTL = 45.0
-_cpu_primed = False
 _cpu_model_cache: str | None = None
+_cpu_sample_lock = threading.Lock()
+_cpu_last_percent: float | None = None
+_cpu_last_sample_at = 0.0
+_CPU_SAMPLE_SECONDS = 0.1
+_CPU_MIN_REUSE_SECONDS = 1.0
 
-try:
-    import psutil as _psutil
 
-    _psutil.cpu_percent(interval=None)
-    _cpu_primed = True
-except Exception:
-    pass
+def _sample_cpu_percent() -> float | None:
+    """Take a real CPU sample and avoid back-to-back zero-delta readings."""
+    global _cpu_last_percent, _cpu_last_sample_at
+    try:
+        import psutil
+    except Exception:
+        return None
+    with _cpu_sample_lock:
+        now = time.monotonic()
+        if (
+            _cpu_last_percent is not None
+            and now - _cpu_last_sample_at < _CPU_MIN_REUSE_SECONDS
+        ):
+            return _cpu_last_percent
+        try:
+            sample = float(psutil.cpu_percent(interval=_CPU_SAMPLE_SECONDS))
+        except Exception:
+            return _cpu_last_percent
+        _cpu_last_percent = sample
+        _cpu_last_sample_at = now
+        return sample
 
 
 def format_bytes(value: int) -> str:
@@ -1873,14 +1892,11 @@ def _collect_server_info_uncached() -> dict[str, Any]:
     try:
         import psutil
 
-        global _cpu_primed
-        sample = psutil.cpu_percent(interval=None)
-        if not _cpu_primed:
-            _cpu_primed = True
-            sample = psutil.cpu_percent(interval=None)
+        sample = _sample_cpu_percent()
         cores = psutil.cpu_count(logical=True) or 0
         model = cpu_model_name()
-        cpu = f"{sample:.1f}%"
+        if sample is not None:
+            cpu = f"{sample:.1f}%"
         cpu_detail = model if model != "Not Available" else "Not Available"
         if cores and cpu_detail != "Not Available":
             cpu_detail = f"{cpu_detail} · {cores} cores"
