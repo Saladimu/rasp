@@ -64,7 +64,17 @@ function formatTime(iso) {
 
 function setText(id, value) {
   const el = document.getElementById(id);
-  if (el) el.textContent = value || "Not Available";
+  if (!el) return;
+  const next = value ? String(value) : "Not Available";
+  if (el.textContent !== next) el.textContent = next;
+}
+
+const renderedMarkup = new Map();
+
+function commitMarkup(element, html) {
+  if (!element || renderedMarkup.get(element.id) === html) return;
+  element.innerHTML = html;
+  renderedMarkup.set(element.id, html);
 }
 
 function renderClock() {
@@ -219,7 +229,8 @@ function latencyBar(ms) {
 function renderCards(targetId, items, statuses, emptyText, buttonLabel) {
   const statusMap = new Map((statuses || []).map((item) => [item.id, item]));
   const grid = document.getElementById(targetId);
-  grid.innerHTML = (items || []).map((app) => {
+  if (!grid) return;
+  const html = (items || []).map((app) => {
     const status = statusMap.get(app.id) || app;
     const state = status.status || "unknown";
     const latency = status.latency_ms != null ? `${status.latency_ms} ms` : "Latency N/A";
@@ -245,6 +256,7 @@ function renderCards(targetId, items, statuses, emptyText, buttonLabel) {
       </article>
     `;
   }).join("") || `<p class='muted'>${emptyText}</p>`;
+  commitMarkup(grid, html);
 }
 
 function usbButtonId(device) {
@@ -670,10 +682,10 @@ function renderUsbDrives(drives, lastActivity) {
   if (!grid) return;
   if (toolbar) toolbar.style.display = "";
   if (!drives || drives.length === 0) {
-    grid.innerHTML = emptyUsbCard(lastActivity) + bluetoothCardHtml() + wifiCardHtml() + tailscaleCardHtml();
+    commitMarkup(grid, emptyUsbCard(lastActivity) + bluetoothCardHtml() + wifiCardHtml() + tailscaleCardHtml());
     return;
   }
-  grid.innerHTML = drives.map((drive) => `
+  const html = drives.map((drive) => `
     <article class="card card-online usb-card">
       <div class="card-head usb-head">
         <div class="icon-wrap">${iconMarkup("usb")}</div>
@@ -694,6 +706,7 @@ function renderUsbDrives(drives, lastActivity) {
       </div>
     </article>
   `).join("") + bluetoothCardHtml() + wifiCardHtml() + tailscaleCardHtml();
+  commitMarkup(grid, html);
 }
 
 async function csrfHeader() {
@@ -1121,8 +1134,12 @@ function escapeAttr(value) {
 }
 
 let pendingRetry = 0;
+let dashboardInFlight = false;
 
 async function loadDashboard(refresh = false) {
+  if (dashboardInFlight) return;
+  if (!refresh && document.hidden) return;
+  dashboardInFlight = true;
   try {
     if (refresh) {
       await Promise.all([
@@ -1153,6 +1170,8 @@ async function loadDashboard(refresh = false) {
   } catch (_err) {
     document.getElementById("server-status").textContent = "Offline";
     document.getElementById("server-dot").className = "dot offline";
+  } finally {
+    dashboardInFlight = false;
   }
 }
 
@@ -1194,11 +1213,18 @@ bindUsbGrid();
 bindConfirmModal();
 bindTailscalePasswordModal();
 renderClock();
-setInterval(renderClock, 1000);
+setInterval(() => {
+  if (!document.hidden) renderClock();
+}, 1000);
 initTheme();
 loadDashboard();
 syncAdminSession();
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) syncAdminSession();
+  if (!document.hidden) {
+    syncAdminSession();
+    loadDashboard(false);
+  }
 });
-setInterval(() => loadDashboard(false), 30000);
+setInterval(() => {
+  if (!document.hidden) loadDashboard(false);
+}, 30000);

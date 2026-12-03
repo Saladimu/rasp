@@ -4,6 +4,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -12,6 +13,8 @@ from .config import settings
 
 _CACHE: dict[str, Any] = {"data": None, "ts": 0.0}
 _CACHE_TTL = 5.0
+_USB_CACHE: dict[str, Any] = {"data": None, "ts": 0.0}
+_USB_CACHE_TTL = 5.0
 _HIDDEN_MOUNTS: dict[str, float] = {}
 _HIDDEN_TTL = 45.0
 _cpu_primed = False
@@ -1654,11 +1657,15 @@ def _mount_usage(mountpoint: str, device: str = "") -> tuple[int, int, int] | No
 def hide_usb_mount(mountpoint: str) -> None:
     if mountpoint:
         _HIDDEN_MOUNTS[mountpoint] = time.monotonic()
+        _USB_CACHE["data"] = None
+        _USB_CACHE["ts"] = 0.0
 
 
 def unhide_usb_mount(mountpoint: str) -> None:
     if mountpoint:
         _HIDDEN_MOUNTS.pop(mountpoint, None)
+        _USB_CACHE["data"] = None
+        _USB_CACHE["ts"] = 0.0
 
 
 _USB_ACTIVITY_KEY = "usb_last_activity"
@@ -1780,7 +1787,7 @@ def _usable_usb_mount(device: str, mountpoint: str, fstype: str) -> bool:
     return _findmnt_active(mountpoint, device)
 
 
-def collect_usb_drives() -> list[dict[str, Any]]:
+def _scan_usb_drives() -> list[dict[str, Any]]:
     usb_drives: list[dict[str, Any]] = []
     seen: set[str] = set()
     try:
@@ -1826,21 +1833,29 @@ def collect_usb_drives() -> list[dict[str, Any]]:
     return usb_drives
 
 
-def collect_server_info() -> dict[str, Any]:
+def collect_usb_drives() -> list[dict[str, Any]]:
     now = time.monotonic()
-    cached = _CACHE["data"]
-    if cached and now - _CACHE["ts"] < _CACHE_TTL:
-        fresh = dict(cached)
-        fresh["usb_drives"] = collect_usb_drives()
-        fresh["bluetooth"] = collect_bluetooth()
-        fresh["bluetooth_last_activity"] = get_bluetooth_last_activity()
-        fresh["wifi"] = collect_wifi()
-        fresh["wifi_last_activity"] = get_wifi_last_activity()
-        fresh["tailscale"] = collect_tailscale()
-        fresh["tailscale_last_activity"] = get_tailscale_last_activity()
-        _CACHE["data"] = fresh
-        return fresh
+    cached = _USB_CACHE["data"]
+    if cached is not None and now - _USB_CACHE["ts"] < _USB_CACHE_TTL:
+        return [dict(item) for item in cached]
+    drives = _scan_usb_drives()
+    _USB_CACHE["data"] = drives
+    _USB_CACHE["ts"] = now
+    return [dict(item) for item in drives]
 
+
+_collect_lock = threading.Lock()
+
+
+def invalidate_server_info_cache() -> None:
+    with _collect_lock:
+        _CACHE["data"] = None
+        _CACHE["ts"] = 0.0
+        _USB_CACHE["data"] = None
+        _USB_CACHE["ts"] = 0.0
+
+
+def _collect_server_info_uncached() -> dict[str, Any]:
     hostname = settings.server_hostname.strip() or socket.gethostname() or "Not Available"
     cpu = "Not Available"
     cpu_detail = "Not Available"
@@ -1933,5 +1948,16 @@ def collect_server_info() -> dict[str, Any]:
         "tailscale_last_activity": get_tailscale_last_activity(),
     }
     _CACHE["data"] = result
-    _CACHE["ts"] = now
+    _CACHE["ts"] = time.monotonic()
     return result
+
+
+def collect_server_info() -> dict[str, Any]:
+    cached = _CACHE["data"]
+    if cached and time.monotonic() - _CACHE["ts"] < _CACHE_TTL:
+        return dict(cached)
+    with _collect_lock:
+        cached = _CACHE["data"]
+        if cached and time.monotonic() - _CACHE["ts"] < _CACHE_TTL:
+            return dict(cached)
+        return _collect_server_info_uncached()

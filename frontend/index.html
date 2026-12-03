@@ -11,7 +11,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=34">
+  <link rel="stylesheet" href="/static/style.css?v=35">
 </head>
 <body>
   <div class="shell">
@@ -61,7 +61,9 @@
         <p class="muted">Removable storage and wireless devices attached to the Raspberry Pi.</p>
       </div>
     </div>
-    <section class="grid" id="usb-grid"></section>
+    <section class="grid" id="usb-grid">
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
+    </section>
 
     <div class="toolbar">
       <div>
@@ -69,7 +71,11 @@
         <p class="muted">Services are checked through the dashboard backend, not the browser.</p>
       </div>
     </div>
-    <section class="grid" id="app-grid"></section>
+    <section class="grid" id="app-grid">
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w70"></div><div class="skeleton-line w50"></div></article>
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w70"></div><div class="skeleton-line w50"></div></article>
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w70"></div><div class="skeleton-line w50"></div></article>
+    </section>
 
     <div class="toolbar submenu">
       <div>
@@ -77,7 +83,10 @@
         <p class="muted">Public sites you publish and want to keep an eye on.</p>
       </div>
     </div>
-    <section class="grid" id="website-grid"></section>
+    <section class="grid" id="website-grid">
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w70"></div><div class="skeleton-line w50"></div></article>
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w70"></div><div class="skeleton-line w50"></div></article>
+    </section>
   </div>
   <div class="modal-backdrop hidden" id="confirm-overlay">
     <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
@@ -111,6 +120,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=31"></script>
+  <script src="/static/app.js?v=32"></script>
 </body>
 </html>

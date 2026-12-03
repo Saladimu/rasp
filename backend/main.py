@@ -308,10 +308,18 @@ async def lifespan(app: FastAPI):
             except asyncio.TimeoutError:
                 continue
 
+    async def warm_server_info() -> None:
+        try:
+            await asyncio.to_thread(collect_server_info)
+        except Exception:
+            logger.warning("Server info prewarm failed", exc_info=True)
+
     task = asyncio.create_task(monitor_loop())
+    warm_task = asyncio.create_task(warm_server_info())
     yield
     stop_event.set()
     task.cancel()
+    warm_task.cancel()
     try:
         await task
     except asyncio.CancelledError:
@@ -320,9 +328,25 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Home Server Dashboard", lifespan=lifespan)
-app.add_middleware(GZipMiddleware, minimum_size=500)
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
 
 STATIC_CACHEABLE = (".css", ".js", ".svg", ".ico", ".png", ".woff", ".woff2", ".jpg", ".jpeg", ".webp")
+HTML_PATHS = {"/", "/index.html", "/admin", "/admin.html"}
+
+
+def cache_control_for(path: str, has_version: bool) -> str:
+    if path.startswith("/api/"):
+        return "no-store"
+    if path.startswith("/static/"):
+        if not path.lower().endswith(STATIC_CACHEABLE):
+            return "no-store"
+        # Versioned asset URLs can be cached hard; unversioned ones revalidate often.
+        return "public, max-age=604800, immutable" if has_version else "public, max-age=300"
+    if path in HTML_PATHS or path == "/sw.js":
+        return "no-cache"
+    if path == "/manifest.json" or path.startswith("/icons/"):
+        return "public, max-age=86400"
+    return "no-store"
 
 
 @app.middleware("http")
@@ -333,17 +357,16 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
     path = request.url.path
-    if path.startswith("/static/") and path.lower().endswith(STATIC_CACHEABLE):
-        response.headers["Cache-Control"] = "public, max-age=300"
-    elif path in {"/manifest.json", "/sw.js"} or path.startswith("/icons/"):
-        response.headers["Cache-Control"] = "public, max-age=86400"
-    else:
-        response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = cache_control_for(path, bool(request.query_params.get("v")))
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data:; style-src 'self'; "
         "script-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'"
     )
-    if not request.cookies.get(CSRF_COOKIE_NAME) and current_user(request):
+    if (
+        not path.startswith("/static/")
+        and not request.cookies.get(CSRF_COOKIE_NAME)
+        and current_user(request)
+    ):
         response.set_cookie(
             CSRF_COOKIE_NAME,
             secrets.token_urlsafe(32),
@@ -395,9 +418,23 @@ def count_states(items: list[dict[str, Any]]) -> dict[str, Any]:
     return counts
 
 
+def _dashboard_status_payload(
+    app_rows: list[dict[str, Any]], site_rows: list[dict[str, Any]]
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    app_statuses = with_history(statuses_for(app_rows))
+    site_statuses = with_history(statuses_for(site_rows))
+    combined = app_statuses + site_statuses
+    summary = count_states(combined)
+    summary["uptime_24h"] = overall_uptime(
+        {item["id"]: item for item in combined}
+    )
+    summary["alerts_enabled"] = public_alert_settings()["alert_enabled"]
+    return summary, app_statuses, site_statuses
+
+
 @app.get("/api/dashboard")
 async def dashboard() -> dict[str, Any]:
-    rows = fetch_apps(visible_only=True)
+    rows = await asyncio.to_thread(fetch_apps, None, True)
     app_rows = [row for row in rows if (row.get("kind") or "application") != "website"]
     site_rows = [row for row in rows if row.get("kind") == "website"]
     missing = [
@@ -407,22 +444,19 @@ async def dashboard() -> dict[str, Any]:
     ]
     if missing:
         asyncio.create_task(check_apps(missing))
-    app_statuses = with_history(statuses_for(app_rows))
-    site_statuses = with_history(statuses_for(site_rows))
-    combined = app_statuses + site_statuses
-    summary = count_states(combined)
-    summary["uptime_24h"] = overall_uptime(
-        {item["id"]: item for item in combined}
+    (summary, app_statuses, site_statuses), server, tailscale = await asyncio.gather(
+        asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
+        asyncio.to_thread(collect_server_info),
+        asyncio.to_thread(get_tailscale_info),
     )
-    summary["alerts_enabled"] = public_alert_settings()["alert_enabled"]
     return {
-        "server": collect_server_info(),
+        "server": server,
         "summary": summary,
         "apps": [public_app(row) for row in app_rows],
         "websites": [public_app(row) for row in site_rows],
         "statuses": app_statuses,
         "website_statuses": site_statuses,
-        "tailscale": get_tailscale_info(),
+        "tailscale": tailscale,
     }
 
 
@@ -601,10 +635,9 @@ def _run_shell_command(command: str) -> dict[str, Any]:
 
 
 def _clear_server_cache() -> None:
-    from .serverinfo import _CACHE
+    from .serverinfo import invalidate_server_info_cache
 
-    _CACHE["data"] = None
-    _CACHE["ts"] = 0.0
+    invalidate_server_info_cache()
 
 
 @app.post("/api/usb/unmount")
@@ -790,6 +823,7 @@ def toggle_tailscale(
     ok, message = set_tailscale_active(enabled)
     if not ok:
         raise HTTPException(status_code=400, detail=message)
+    _clear_server_cache()
     info = get_tailscale_info()
     return {
         "ok": True,
@@ -911,6 +945,7 @@ def rescan_wifi(_: str = Depends(require_admin)) -> dict[str, Any]:
     _scan_wifi()
     invalidate_wifi_cache()
     record_wifi_activity()
+    _clear_server_cache()
     return {"ok": True, "wifi": get_wifi_info()}
 
 
@@ -989,6 +1024,7 @@ def connect_wifi(payload: WiFiConnectPayload, _: str = Depends(require_admin)) -
         raise _wifi_activation_error(result, ssid)
     invalidate_wifi_cache()
     record_wifi_activity()
+    _clear_server_cache()
     return {"ok": True, "wifi": get_wifi_info()}
 
 
