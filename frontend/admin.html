@@ -157,7 +157,7 @@
               <div class="row">
                 <label>Target date
                   <input type="date" id="reminder-date-picker" aria-label="Pick reminder date" required>
-                  <input type="text" name="target_date" id="reminder-date-display" readonly placeholder="DD-MM-YY" required>
+                  <span class="muted" id="reminder-date-preview">Select a date (shown as DD-MM-YY)</span>
                 </label>
                 <label>Target time (24-hour) <input type="time" name="target_time" required></label>
               </div>
@@ -352,6 +352,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=13"></script>
+  <script src="/static/admin.js?v=14"></script>
 </body>
 </html>

@@ -610,6 +610,16 @@ function ddMmYyToIsoDate(value) {
   return `20${match[3]}-${match[2]}-${match[1]}`;
 }
 
+function updateReminderDatePreview() {
+  const picker = document.getElementById("reminder-date-picker");
+  const preview = document.getElementById("reminder-date-preview");
+  const formatted = isoDateToDdMmYy(picker.value);
+  preview.textContent = formatted
+    ? `Selected: ${formatted} (DD-MM-YY)`
+    : "Select a date (shown as DD-MM-YY)";
+  return formatted;
+}
+
 function renderReminders() {
   const body = document.getElementById("reminder-table");
   if (!body) return;
@@ -650,7 +660,7 @@ function resetReminderForm() {
   form.recurring.checked = false;
   form.active.checked = true;
   document.getElementById("reminder-date-picker").value = "";
-  document.getElementById("reminder-date-display").value = "";
+  updateReminderDatePreview();
   document.getElementById("reminder-submit").textContent = "Add Reminder";
   document.getElementById("reminder-cancel").classList.add("hidden");
 }
@@ -663,7 +673,7 @@ function editReminder(reminder) {
   form.recurring.checked = Boolean(reminder.recurring);
   form.active.checked = Boolean(reminder.active);
   document.getElementById("reminder-date-picker").value = ddMmYyToIsoDate(reminder.target_date);
-  document.getElementById("reminder-date-display").value = reminder.target_date;
+  updateReminderDatePreview();
   document.getElementById("reminder-submit").textContent = "Save Reminder";
   document.getElementById("reminder-cancel").classList.remove("hidden");
   setAlert("reminder-error", "");
@@ -671,14 +681,12 @@ function editReminder(reminder) {
   form.message.focus();
 }
 
-document.getElementById("reminder-date-picker").addEventListener("change", (event) => {
-  document.getElementById("reminder-date-display").value = isoDateToDdMmYy(event.target.value);
-});
+document.getElementById("reminder-date-picker").addEventListener("change", updateReminderDatePreview);
 
 document.getElementById("reminder-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const targetDate = document.getElementById("reminder-date-display").value;
+  const targetDate = updateReminderDatePreview();
   if (!/^\d{2}-\d{2}-\d{2}$/.test(targetDate)) {
     setAlert("reminder-error", "Pick a target date.");
     setAlert("reminder-ok", "");
