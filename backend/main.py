@@ -4,8 +4,10 @@ import re
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -26,7 +28,14 @@ from .auth import (
 )
 from .config import DATA_DIR, settings
 from .database import db_session, init_db, row_to_dict
-from .alerts import process_alerts, public_alert_settings, save_alert_settings, send_test_alert
+from .alerts import (
+    load_alert_settings,
+    process_alerts,
+    public_alert_settings,
+    save_alert_settings,
+    send_reminder,
+    send_test_alert,
+)
 from .command_safety import CommandNotAllowed, ensure_command_allowed
 from .health import cache_for, check_apps, close_http_client, empty_status
 from .history import delete_history, overall_uptime, summaries_for
@@ -36,6 +45,8 @@ from .models import (
     BluetoothPowerPayload,
     HostPayload,
     LoginRequest,
+    ReminderPayload,
+    ReminderTogglePayload,
     ReorderPayload,
     RunCommandEntryPayload,
     RunCommandPayload,
@@ -66,6 +77,7 @@ COMMAND_OUTPUT_LIMIT = 8000
 WIFI_INTERFACE = "wlan0"
 WIFI_ACTIVATION_TIMEOUT_SECONDS = 20
 WIFI_SCAN_TIMEOUT_SECONDS = 30
+REMINDER_LOOP_SECONDS = 20
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +303,222 @@ def delete_run_command(command_id: int) -> None:
             raise HTTPException(status_code=404, detail="Run command not found.")
 
 
+def _reminder_timezone(cfg: dict[str, Any] | None = None) -> ZoneInfo:
+    try:
+        cfg = cfg or load_alert_settings()
+        name = (cfg.get("timezone") or settings.alert_timezone or "Asia/Jakarta").strip()
+        return ZoneInfo(name)
+    except Exception:
+        try:
+            return ZoneInfo("Asia/Jakarta")
+        except Exception:
+            return timezone.utc
+
+
+def _parse_reminder_moment(target_date: str, target_time: str) -> datetime | None:
+    try:
+        return datetime.strptime(f"{target_date} {target_time}", "%d-%m-%y %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _next_recurring_date(moment: datetime, now_local: datetime) -> str:
+    next_moment = moment + timedelta(days=1)
+    while next_moment <= now_local:
+        next_moment += timedelta(days=1)
+    return next_moment.strftime("%d-%m-%y")
+
+
+def public_reminder(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "message": row["message"],
+        "target_date": row["target_date"],
+        "target_time": row["target_time"],
+        "recurring": bool(row["recurring"]),
+        "active": bool(row["active"]),
+        "last_sent_slot": row.get("last_sent_slot"),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def fetch_reminders(active_only: bool = False) -> list[dict[str, Any]]:
+    query = "SELECT * FROM reminders"
+    if active_only:
+        query += " WHERE active = 1"
+    with db_session() as conn:
+        rows = conn.execute(query).fetchall()
+    items = [dict(row) for row in rows]
+    items.sort(
+        key=lambda item: (
+            0 if item["active"] else 1,
+            _parse_reminder_moment(item["target_date"], item["target_time"]) or datetime.max,
+            item["id"],
+        )
+    )
+    return [public_reminder(item) for item in items]
+
+
+def insert_reminder(payload: ReminderPayload) -> dict[str, Any]:
+    with db_session() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO reminders (message, target_date, target_time, recurring, active)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                payload.message,
+                payload.target_date,
+                payload.target_time,
+                1 if payload.recurring else 0,
+                1 if payload.active else 0,
+            ),
+        )
+        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    return public_reminder(dict(row))
+
+
+def update_reminder(reminder_id: int, payload: ReminderPayload) -> dict[str, Any]:
+    with db_session() as conn:
+        existing = conn.execute("SELECT id FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Reminder not found.")
+        conn.execute(
+            """
+            UPDATE reminders SET
+                message = ?, target_date = ?, target_time = ?, recurring = ?, active = ?,
+                last_sent_slot = NULL, updated_at = datetime('now')
+            WHERE id = ?
+            """,
+            (
+                payload.message,
+                payload.target_date,
+                payload.target_time,
+                1 if payload.recurring else 0,
+                1 if payload.active else 0,
+                reminder_id,
+            ),
+        )
+        row = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+    return public_reminder(dict(row))
+
+
+def delete_reminder(reminder_id: int) -> None:
+    with db_session() as conn:
+        cursor = conn.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Reminder not found.")
+
+
+def set_reminder_active(reminder_id: int, active: bool | None = None) -> dict[str, Any]:
+    with db_session() as conn:
+        row = conn.execute("SELECT active FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Reminder not found.")
+        was_active = bool(row["active"])
+        desired = (not was_active) if active is None else bool(active)
+        if desired and not was_active:
+            # Re-enabling allows an already-sent one-shot reminder to run again.
+            conn.execute(
+                "UPDATE reminders SET active = 1, last_sent_slot = NULL, updated_at = datetime('now') WHERE id = ?",
+                (reminder_id,),
+            )
+        else:
+            conn.execute(
+                "UPDATE reminders SET active = ?, updated_at = datetime('now') WHERE id = ?",
+                (1 if desired else 0, reminder_id),
+            )
+        updated = conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+    return public_reminder(dict(updated))
+
+
+def claim_reminder_slot(reminder_id: int, slot: str) -> bool:
+    with db_session() as conn:
+        cursor = conn.execute(
+            """
+            UPDATE reminders
+            SET last_sent_slot = ?, updated_at = datetime('now')
+            WHERE id = ? AND (last_sent_slot IS NULL OR last_sent_slot != ?)
+            """,
+            (slot, reminder_id, slot),
+        )
+        return cursor.rowcount > 0
+
+
+def release_reminder_slot(reminder_id: int, slot: str) -> None:
+    with db_session() as conn:
+        conn.execute(
+            "UPDATE reminders SET last_sent_slot = NULL WHERE id = ? AND last_sent_slot = ?",
+            (reminder_id, slot),
+        )
+
+
+def mark_reminder_sent(
+    reminder_id: int,
+    recurring: bool,
+    next_date: str,
+    slot: str,
+    target_date: str,
+    target_time: str,
+) -> None:
+    with db_session() as conn:
+        if recurring:
+            conn.execute(
+                """
+                UPDATE reminders
+                SET target_date = ?, last_sent_slot = ?, updated_at = datetime('now')
+                WHERE id = ? AND active = 1 AND target_date = ? AND target_time = ?
+                """,
+                (next_date, slot, reminder_id, target_date, target_time),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE reminders
+                SET active = 0, last_sent_slot = ?, updated_at = datetime('now')
+                WHERE id = ? AND target_date = ? AND target_time = ?
+                """,
+                (slot, reminder_id, target_date, target_time),
+            )
+
+
+async def process_due_reminders() -> None:
+    cfg = load_alert_settings()
+    if not (cfg.get("telegram_bot_token") and cfg.get("telegram_chat_id")):
+        return
+    tz = _reminder_timezone(cfg)
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    due: list[tuple[datetime, dict[str, Any]]] = []
+    for reminder in await asyncio.to_thread(fetch_reminders, True):
+        moment = _parse_reminder_moment(reminder["target_date"], reminder["target_time"])
+        if moment is not None and moment <= now_local:
+            due.append((moment, reminder))
+    due.sort(key=lambda item: item[0])
+    for moment, reminder in due:
+        slot = f"{reminder['target_date']} {reminder['target_time']}"
+        if not await asyncio.to_thread(claim_reminder_slot, reminder["id"], slot):
+            continue
+        if not await send_reminder(reminder["message"]):
+            await asyncio.to_thread(release_reminder_slot, reminder["id"], slot)
+            logger.warning("Reminder %s could not be delivered via Telegram", reminder["id"])
+            continue
+        recurring = bool(reminder["recurring"])
+        next_date = ""
+        if recurring:
+            next_date = _next_recurring_date(moment, datetime.now(tz).replace(tzinfo=None))
+        await asyncio.to_thread(
+            mark_reminder_sent,
+            reminder["id"],
+            recurring,
+            next_date,
+            slot,
+            reminder["target_date"],
+            reminder["target_time"],
+        )
+        logger.info("Sent reminder %s", reminder["id"])
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -314,14 +542,31 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.warning("Server info prewarm failed", exc_info=True)
 
+    async def reminder_loop() -> None:
+        while not stop_event.is_set():
+            try:
+                await process_due_reminders()
+            except Exception:
+                logger.warning("Reminder check failed", exc_info=True)
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=REMINDER_LOOP_SECONDS)
+            except asyncio.TimeoutError:
+                continue
+
     task = asyncio.create_task(monitor_loop())
     warm_task = asyncio.create_task(warm_server_info())
+    reminder_task = asyncio.create_task(reminder_loop())
     yield
     stop_event.set()
     task.cancel()
     warm_task.cancel()
+    reminder_task.cancel()
     try:
         await task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await reminder_task
     except asyncio.CancelledError:
         pass
     await close_http_client()
@@ -1117,6 +1362,40 @@ def edit_run_command(
 def remove_run_command(command_id: int, _: str = Depends(require_admin)) -> dict[str, Any]:
     delete_run_command(command_id)
     return {"ok": True}
+
+
+@app.get("/api/admin/reminders")
+def admin_list_reminders(_: str = Depends(require_admin)) -> dict[str, Any]:
+    return {"reminders": fetch_reminders()}
+
+
+@app.post("/api/admin/reminders")
+def create_reminder(payload: ReminderPayload, _: str = Depends(require_admin)) -> dict[str, Any]:
+    return {"reminder": insert_reminder(payload)}
+
+
+@app.put("/api/admin/reminders/{reminder_id}")
+def edit_reminder(
+    reminder_id: int,
+    payload: ReminderPayload,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    return {"reminder": update_reminder(reminder_id, payload)}
+
+
+@app.delete("/api/admin/reminders/{reminder_id}")
+def remove_reminder(reminder_id: int, _: str = Depends(require_admin)) -> dict[str, Any]:
+    delete_reminder(reminder_id)
+    return {"ok": True}
+
+
+@app.patch("/api/admin/reminders/{reminder_id}/toggle")
+def toggle_reminder(
+    reminder_id: int,
+    payload: ReminderTogglePayload | None = None,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    return {"reminder": set_reminder_active(reminder_id, payload.active if payload else None)}
 
 
 @app.post("/api/admin/apps/{app_id}/run")

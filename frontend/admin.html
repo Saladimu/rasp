@@ -138,6 +138,54 @@
           </div>
         </section>
 
+        <section class="admin-section" data-section="reminders">
+          <div class="admin-section-head">
+            <button class="section-toggle" type="button" aria-expanded="true">
+              <span class="chevron" aria-hidden="true"></span>
+              <span>
+                <span class="section-title">Reminders</span>
+                <span class="muted">Send a Telegram message at a chosen date and time. Uses the Down Alerts Telegram settings.</span>
+              </span>
+            </button>
+          </div>
+          <div class="admin-section-body">
+            <form class="form alert-form" id="reminder-form">
+              <div class="alert" id="reminder-error"></div>
+              <div class="alert success" id="reminder-ok"></div>
+              <input type="hidden" name="id" value="">
+              <label>Message <textarea name="message" rows="2" maxlength="1000" placeholder="Water the plants" required></textarea></label>
+              <div class="row">
+                <label>Target date
+                  <input type="date" id="reminder-date-picker" aria-label="Pick reminder date" required>
+                  <input type="text" name="target_date" id="reminder-date-display" readonly placeholder="DD-MM-YY" required>
+                </label>
+                <label>Target time (24-hour) <input type="time" name="target_time" required></label>
+              </div>
+              <div class="row">
+                <label class="check"><input name="recurring" type="checkbox"> Recurring daily</label>
+                <label class="check"><input name="active" type="checkbox" checked> Active</label>
+              </div>
+              <p class="muted" id="reminder-timezone"></p>
+              <div class="actions">
+                <button class="btn" id="reminder-submit" type="submit">Add Reminder</button>
+                <button class="btn secondary hidden" id="reminder-cancel" type="button">Cancel</button>
+              </div>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Message</th>
+                    <th>Schedule</th>
+                    <th>Recurring</th>
+                    <th>Active</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="reminder-table"></tbody>
+              </table>
+            </form>
+          </div>
+        </section>
+
         <section class="admin-section" data-section="hosts">
           <div class="admin-section-head">
             <button class="section-toggle" type="button" aria-expanded="true">
@@ -304,6 +352,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=12"></script>
+  <script src="/static/admin.js?v=13"></script>
 </body>
 </html>

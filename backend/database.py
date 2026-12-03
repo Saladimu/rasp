@@ -95,10 +95,24 @@ def init_db() -> None:
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message TEXT NOT NULL,
+                target_date TEXT NOT NULL,
+                target_time TEXT NOT NULL,
+                recurring INTEGER NOT NULL DEFAULT 0,
+                active INTEGER NOT NULL DEFAULT 1,
+                last_sent_slot TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
             CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_time
                 ON login_attempts(ip, attempted_at);
             CREATE INDEX IF NOT EXISTS idx_health_history_app_time
                 ON health_history(app_id, checked_at);
+            CREATE INDEX IF NOT EXISTS idx_reminders_active_schedule
+                ON reminders(active, target_date, target_time);
             """
         )
         columns = {row[1] for row in conn.execute("PRAGMA table_info(apps)").fetchall()}

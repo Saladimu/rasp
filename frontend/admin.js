@@ -2,6 +2,7 @@ let csrfToken = "";
 let lastApps = [];
 let lastWebsites = [];
 let lastRunCommands = [];
+let lastReminders = [];
 
 function show(el, on) {
   el.classList.toggle("hidden", !on);
@@ -211,6 +212,11 @@ async function loadAlertSettings() {
   form.timezone.value = data.timezone || "UTC";
   form.quiet_start.value = data.quiet_start || "";
   form.quiet_end.value = data.quiet_end || "";
+  const reminderTimezone = document.getElementById("reminder-timezone");
+  if (reminderTimezone) {
+    const telegram = data.telegram_configured ? "Telegram is configured." : "Telegram is not configured yet.";
+    reminderTimezone.textContent = `Reminders use ${data.timezone || "UTC"} time. ${telegram}`;
+  }
   setAlert("alert-error", "");
   setAlert("alert-ok", "");
 }
@@ -232,6 +238,7 @@ async function enterAdmin(username) {
   await loadAdminLists();
   await loadAlertSettings();
   await loadHealthcheckHosts();
+  await loadReminders();
 }
 
 document.getElementById("login-form").addEventListener("submit", async (event) => {
@@ -588,6 +595,164 @@ document.getElementById("alert-test-btn").addEventListener("click", async () => 
   } catch (err) {
     setAlert("alert-error", err.message);
     setAlert("alert-ok", "");
+  }
+});
+
+function isoDateToDdMmYy(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+  return `${match[3]}-${match[2]}-${match[1].slice(-2)}`;
+}
+
+function ddMmYyToIsoDate(value) {
+  const match = String(value || "").match(/^(\d{2})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+  return `20${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function renderReminders() {
+  const body = document.getElementById("reminder-table");
+  if (!body) return;
+  body.innerHTML = lastReminders.map((reminder) => `
+    <tr class="${reminder.active ? "" : "is-hidden"}">
+      <td>
+        <strong>${escapeHtml(reminder.message)}</strong><br>
+        <span class="muted">${reminder.last_sent_slot ? `Last sent ${escapeHtml(reminder.last_sent_slot)}` : "Not sent yet"}</span>
+      </td>
+      <td>${escapeHtml(reminder.target_date)} ${escapeHtml(reminder.target_time)}</td>
+      <td>${reminder.recurring ? "Daily" : "Once"}</td>
+      <td>
+        <label class="visibility-toggle">
+          <input type="checkbox" data-reminder-active="${reminder.id}" ${reminder.active ? "checked" : ""}>
+          ${reminder.active ? "On" : "Off"}
+        </label>
+      </td>
+      <td class="actions">
+        <button class="btn secondary" data-edit-reminder="${reminder.id}" type="button">Edit</button>
+        <button class="btn danger" data-delete-reminder="${reminder.id}" type="button">Delete</button>
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="5" class="muted">No reminders yet.</td></tr>`;
+}
+
+async function loadReminders() {
+  const data = await api("/api/admin/reminders");
+  lastReminders = data.reminders || [];
+  renderReminders();
+  setAlert("reminder-error", "");
+}
+
+function resetReminderForm() {
+  const form = document.getElementById("reminder-form");
+  form.id.value = "";
+  form.message.value = "";
+  form.target_time.value = "";
+  form.recurring.checked = false;
+  form.active.checked = true;
+  document.getElementById("reminder-date-picker").value = "";
+  document.getElementById("reminder-date-display").value = "";
+  document.getElementById("reminder-submit").textContent = "Add Reminder";
+  document.getElementById("reminder-cancel").classList.add("hidden");
+}
+
+function editReminder(reminder) {
+  const form = document.getElementById("reminder-form");
+  form.id.value = reminder.id;
+  form.message.value = reminder.message;
+  form.target_time.value = reminder.target_time;
+  form.recurring.checked = Boolean(reminder.recurring);
+  form.active.checked = Boolean(reminder.active);
+  document.getElementById("reminder-date-picker").value = ddMmYyToIsoDate(reminder.target_date);
+  document.getElementById("reminder-date-display").value = reminder.target_date;
+  document.getElementById("reminder-submit").textContent = "Save Reminder";
+  document.getElementById("reminder-cancel").classList.remove("hidden");
+  setAlert("reminder-error", "");
+  setAlert("reminder-ok", "");
+  form.message.focus();
+}
+
+document.getElementById("reminder-date-picker").addEventListener("change", (event) => {
+  document.getElementById("reminder-date-display").value = isoDateToDdMmYy(event.target.value);
+});
+
+document.getElementById("reminder-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const targetDate = document.getElementById("reminder-date-display").value;
+  if (!/^\d{2}-\d{2}-\d{2}$/.test(targetDate)) {
+    setAlert("reminder-error", "Pick a target date.");
+    setAlert("reminder-ok", "");
+    return;
+  }
+  const editing = Boolean(form.id.value);
+  const payload = {
+    message: form.message.value,
+    target_date: targetDate,
+    target_time: form.target_time.value.slice(0, 5),
+    recurring: form.recurring.checked,
+    active: form.active.checked
+  };
+  try {
+    await api(editing ? `/api/admin/reminders/${form.id.value}` : "/api/admin/reminders", {
+      method: editing ? "PUT" : "POST",
+      body: JSON.stringify(payload)
+    });
+    resetReminderForm();
+    await loadReminders();
+    setAlert("reminder-error", "");
+    setAlert("reminder-ok", editing ? "Reminder updated." : "Reminder added.");
+  } catch (err) {
+    setAlert("reminder-error", err.message);
+    setAlert("reminder-ok", "");
+  }
+});
+
+document.getElementById("reminder-cancel").addEventListener("click", () => {
+  resetReminderForm();
+  setAlert("reminder-error", "");
+  setAlert("reminder-ok", "");
+});
+
+document.getElementById("reminder-table").addEventListener("click", async (event) => {
+  const editId = event.target.getAttribute("data-edit-reminder");
+  if (editId) {
+    const reminder = lastReminders.find((item) => String(item.id) === editId);
+    if (reminder) editReminder(reminder);
+    return;
+  }
+  const deleteId = event.target.getAttribute("data-delete-reminder");
+  if (!deleteId) return;
+  if (!window.confirm("Delete this reminder?")) return;
+  try {
+    await api(`/api/admin/reminders/${deleteId}`, { method: "DELETE" });
+    if (document.getElementById("reminder-form").id.value === deleteId) resetReminderForm();
+    await loadReminders();
+    setAlert("reminder-error", "");
+    setAlert("reminder-ok", "Reminder deleted.");
+  } catch (err) {
+    setAlert("reminder-error", err.message);
+    setAlert("reminder-ok", "");
+  }
+});
+
+document.getElementById("reminder-table").addEventListener("change", async (event) => {
+  const activeId = event.target.getAttribute("data-reminder-active");
+  if (!activeId) return;
+  const desired = event.target.checked;
+  try {
+    await api(`/api/admin/reminders/${activeId}/toggle`, {
+      method: "PATCH",
+      body: JSON.stringify({ active: desired })
+    });
+    await loadReminders();
+    setAlert("reminder-error", "");
+    setAlert("reminder-ok", desired ? "Reminder enabled." : "Reminder disabled.");
+  } catch (err) {
+    setAlert("reminder-ok", "");
+    try {
+      await loadReminders();
+    } catch (_reloadErr) {}
+    setAlert("reminder-error", err.message);
   }
 });
 

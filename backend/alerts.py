@@ -274,6 +274,16 @@ async def send_test_alert() -> dict[str, Any]:
     return {"ok": True}
 
 
+async def send_reminder(message: str) -> bool:
+    cfg = load_alert_settings()
+    token = cfg.get("telegram_bot_token")
+    chat_id = cfg.get("telegram_chat_id")
+    if not token or not chat_id:
+        return False
+    text = f"Reminder\n{message}"
+    return await _send_telegram(token, chat_id, text)
+
+
 async def _send_telegram(token: str, chat_id: str, text: str) -> bool:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     try:

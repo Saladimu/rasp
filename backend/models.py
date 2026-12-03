@@ -1,8 +1,13 @@
+import re
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
 from .command_safety import CommandNotAllowed, ensure_command_allowed
+
+REMINDER_DATE_RE = re.compile(r"^\d{2}-\d{2}-\d{2}$")
+REMINDER_TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 
 ALLOWED_ICONS = {
     "folder",
@@ -128,6 +133,50 @@ class RunCommandEntryPayload(BaseModel):
 
 class ReorderPayload(BaseModel):
     ids: list[int]
+
+
+class ReminderPayload(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    target_date: str = Field(min_length=8, max_length=8)
+    target_time: str = Field(min_length=5, max_length=5)
+    recurring: bool = False
+    active: bool = True
+
+    @field_validator("message")
+    @classmethod
+    def strip_message(cls, value: str) -> str:
+        message = value.strip()
+        if not message:
+            raise ValueError("Message is required.")
+        return message
+
+    @field_validator("target_date")
+    @classmethod
+    def validate_target_date(cls, value: str) -> str:
+        text = value.strip()
+        if not REMINDER_DATE_RE.fullmatch(text):
+            raise ValueError("Target date must use DD-MM-YY.")
+        try:
+            datetime.strptime(text, "%d-%m-%y")
+        except ValueError as exc:
+            raise ValueError("Target date must be a valid DD-MM-YY date.") from exc
+        return text
+
+    @field_validator("target_time")
+    @classmethod
+    def validate_target_time(cls, value: str) -> str:
+        text = value.strip()
+        if not REMINDER_TIME_RE.fullmatch(text):
+            raise ValueError("Target time must use HH:MM (24-hour).")
+        try:
+            datetime.strptime(text, "%H:%M")
+        except ValueError as exc:
+            raise ValueError("Target time must be a valid HH:MM time.") from exc
+        return text
+
+
+class ReminderTogglePayload(BaseModel):
+    active: Optional[bool] = None
 
 
 class VisibilityPayload(BaseModel):
