@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=24">
+  <link rel="stylesheet" href="/static/style.css?v=25">
 </head>
 <body>
   <div class="shell">
@@ -155,8 +155,13 @@
               <input type="hidden" name="id" value="">
               <label>Message <textarea name="message" rows="2" maxlength="1000" placeholder="Water the plants" required></textarea></label>
               <label>Telegram user / chat ID
-                <input name="recipient" maxlength="64" placeholder="@M4rtin5abera or 123456789 (blank = alert chat ID)">
-                <span class="muted">Use a numeric chat ID directly, or map a @username below.</span>
+                <select id="reminder-recipient-select" name="recipient_select">
+                  <option value="">Default (alert chat ID)</option>
+                </select>
+                <span class="muted">Pick a saved mapping below, or choose Custom to type an @username or numeric chat ID.</span>
+              </label>
+              <label id="reminder-recipient-custom-wrap" class="hidden">Custom @username / chat ID
+                <input name="recipient" maxlength="64" placeholder="@M4rtin5abera or 123456789">
               </label>
               <div class="row">
                 <label>Target date
@@ -194,12 +199,14 @@
               <form class="form" id="telegram-user-form">
                 <div class="alert" id="telegram-user-error"></div>
                 <div class="alert success" id="telegram-user-ok"></div>
+                <input type="hidden" name="id" value="">
                 <div class="row">
                   <label>Telegram username <input name="username" placeholder="@M4rtin5abera" maxlength="64" required></label>
                   <label>Numeric chat ID <input name="chat_id" placeholder="123456789" maxlength="64" required></label>
                 </div>
                 <div class="actions">
-                  <button class="btn" type="submit">Save mapping</button>
+                  <button class="btn" id="telegram-user-submit" type="submit">Save mapping</button>
+                  <button class="btn secondary hidden" id="telegram-user-cancel" type="button">Cancel</button>
                 </div>
               </form>
               <table class="table">
@@ -378,6 +385,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=15"></script>
+  <script src="/static/admin.js?v=16"></script>
 </body>
 </html>

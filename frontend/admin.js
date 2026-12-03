@@ -622,6 +622,66 @@ function updateReminderDatePreview() {
   return formatted;
 }
 
+function reminderRecipientCustomInput() {
+  return document.querySelector('#reminder-form input[name="recipient"]');
+}
+
+function syncReminderRecipientCustom() {
+  const select = document.getElementById("reminder-recipient-select");
+  const wrap = document.getElementById("reminder-recipient-custom-wrap");
+  if (!select || !wrap) return;
+  const isCustom = select.value === "__custom__";
+  wrap.classList.toggle("hidden", !isCustom);
+  const input = reminderRecipientCustomInput();
+  if (input) input.required = isCustom;
+}
+
+function currentReminderRecipientValue() {
+  const select = document.getElementById("reminder-recipient-select");
+  if (!select) return "";
+  if (select.value === "__custom__") {
+    const input = reminderRecipientCustomInput();
+    return input ? input.value.trim() : "";
+  }
+  return select.value;
+}
+
+function setReminderRecipient(value) {
+  const select = document.getElementById("reminder-recipient-select");
+  if (!select) return;
+  const text = (value || "").trim();
+  const match = lastTelegramRecipients.find(
+    (recipient) => recipient.username.toLowerCase() === text.toLowerCase()
+  );
+  const input = reminderRecipientCustomInput();
+  if (!text) {
+    select.value = "";
+    if (input) input.value = "";
+  } else if (match) {
+    select.value = match.username;
+    if (input) input.value = "";
+  } else {
+    select.value = "__custom__";
+    if (input) input.value = text;
+  }
+  syncReminderRecipientCustom();
+}
+
+function populateReminderRecipientOptions() {
+  const select = document.getElementById("reminder-recipient-select");
+  if (!select) return;
+  const previous = currentReminderRecipientValue();
+  const options = ['<option value="">Default (alert chat ID)</option>'];
+  lastTelegramRecipients.forEach((recipient) => {
+    options.push(
+      `<option value="${escapeHtml(recipient.username)}">${escapeHtml(recipient.username)} (${escapeHtml(recipient.chat_id)})</option>`
+    );
+  });
+  options.push('<option value="__custom__">Custom / numeric chat ID…</option>');
+  select.innerHTML = options.join("");
+  setReminderRecipient(previous);
+}
+
 function renderReminders() {
   const body = document.getElementById("reminder-table");
   if (!body) return;
@@ -659,7 +719,7 @@ function resetReminderForm() {
   const form = document.getElementById("reminder-form");
   form.id.value = "";
   form.message.value = "";
-  form.recipient.value = "";
+  setReminderRecipient("");
   form.target_time.value = "";
   form.recurring.checked = false;
   form.active.checked = true;
@@ -673,7 +733,7 @@ function editReminder(reminder) {
   const form = document.getElementById("reminder-form");
   form.id.value = reminder.id;
   form.message.value = reminder.message;
-  form.recipient.value = reminder.recipient || "";
+  setReminderRecipient(reminder.recipient || "");
   form.target_time.value = reminder.target_time;
   form.recurring.checked = Boolean(reminder.recurring);
   form.active.checked = Boolean(reminder.active);
@@ -687,6 +747,9 @@ function editReminder(reminder) {
 }
 
 document.getElementById("reminder-date-picker").addEventListener("change", updateReminderDatePreview);
+document
+  .getElementById("reminder-recipient-select")
+  .addEventListener("change", syncReminderRecipientCustom);
 
 document.getElementById("reminder-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -702,7 +765,7 @@ document.getElementById("reminder-form").addEventListener("submit", async (event
     message: form.message.value,
     target_date: targetDate,
     target_time: form.target_time.value.slice(0, 5),
-    recipient: form.recipient.value.trim(),
+    recipient: currentReminderRecipientValue(),
     recurring: form.recurring.checked,
     active: form.active.checked
   };
@@ -779,57 +842,105 @@ function renderTelegramRecipients() {
       <td>${escapeHtml(recipient.chat_id)}</td>
       <td class="actions">
         <button class="btn secondary" type="button" data-use-telegram-user="${escapeHtml(recipient.username)}">Use</button>
+        <button class="btn secondary" type="button" data-edit-telegram-user="${recipient.id}">Edit</button>
         <button class="btn danger" type="button" data-delete-telegram-user="${recipient.id}">Delete</button>
       </td>
     </tr>
   `).join("") || `<tr><td colspan="3" class="muted">No mappings yet.</td></tr>`;
 }
 
+function resetTelegramRecipientForm() {
+  const form = document.getElementById("telegram-user-form");
+  form.id.value = "";
+  form.username.value = "";
+  form.chat_id.value = "";
+  document.getElementById("telegram-user-submit").textContent = "Save mapping";
+  document.getElementById("telegram-user-cancel").classList.add("hidden");
+}
+
+function editTelegramRecipient(recipient) {
+  const form = document.getElementById("telegram-user-form");
+  form.id.value = recipient.id;
+  form.username.value = recipient.username;
+  form.chat_id.value = recipient.chat_id;
+  document.getElementById("telegram-user-submit").textContent = "Update mapping";
+  document.getElementById("telegram-user-cancel").classList.remove("hidden");
+  setAlert("telegram-user-error", "");
+  setAlert("telegram-user-ok", "");
+  form.username.focus();
+}
+
+function applyTelegramRecipients(recipients) {
+  if (Array.isArray(recipients)) lastTelegramRecipients = recipients;
+  renderTelegramRecipients();
+  populateReminderRecipientOptions();
+}
+
 async function loadTelegramRecipients() {
   const data = await api("/api/admin/telegram-recipients");
   lastTelegramRecipients = data.recipients || [];
-  renderTelegramRecipients();
+  applyTelegramRecipients(lastTelegramRecipients);
   setAlert("telegram-user-error", "");
 }
 
 document.getElementById("telegram-user-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  const editingId = form.id.value;
+  const editing = lastTelegramRecipients.find((item) => String(item.id) === editingId);
+  const oldUsername = editing ? editing.username : "";
+  const newUsername = form.username.value.trim();
   try {
-    await api("/api/admin/telegram-recipients", {
-      method: "POST",
-      body: JSON.stringify({
-        username: form.username.value,
-        chat_id: form.chat_id.value
-      })
-    });
-    form.username.value = "";
-    form.chat_id.value = "";
-    await loadTelegramRecipients();
+    const data = await api(
+      editingId ? `/api/admin/telegram-recipients/${editingId}` : "/api/admin/telegram-recipients",
+      {
+        method: editingId ? "PUT" : "POST",
+        body: JSON.stringify({
+          username: form.username.value,
+          chat_id: form.chat_id.value
+        })
+      }
+    );
+    resetTelegramRecipientForm();
+    applyTelegramRecipients(data.recipients);
+    if (oldUsername && currentReminderRecipientValue() === oldUsername) {
+      setReminderRecipient(newUsername);
+    }
     setAlert("telegram-user-error", "");
-    setAlert("telegram-user-ok", "Mapping saved.");
+    setAlert("telegram-user-ok", editingId ? "Mapping updated." : "Mapping saved.");
   } catch (err) {
     setAlert("telegram-user-ok", "");
     setAlert("telegram-user-error", err.message);
   }
 });
 
+document.getElementById("telegram-user-cancel").addEventListener("click", () => {
+  resetTelegramRecipientForm();
+  setAlert("telegram-user-error", "");
+  setAlert("telegram-user-ok", "");
+});
+
 document.getElementById("telegram-user-table").addEventListener("click", async (event) => {
   const useName = event.target.getAttribute("data-use-telegram-user");
   if (useName) {
-    const input = document.querySelector('#reminder-form input[name="recipient"]');
-    if (input) {
-      input.value = useName;
-      input.focus();
-    }
+    setReminderRecipient(useName);
+    return;
+  }
+  const editId = event.target.getAttribute("data-edit-telegram-user");
+  if (editId) {
+    const recipient = lastTelegramRecipients.find((item) => String(item.id) === editId);
+    if (recipient) editTelegramRecipient(recipient);
     return;
   }
   const deleteId = event.target.getAttribute("data-delete-telegram-user");
   if (!deleteId) return;
   if (!window.confirm("Delete this Telegram user mapping?")) return;
   try {
-    await api(`/api/admin/telegram-recipients/${deleteId}`, { method: "DELETE" });
-    await loadTelegramRecipients();
+    const data = await api(`/api/admin/telegram-recipients/${deleteId}`, { method: "DELETE" });
+    if (document.getElementById("telegram-user-form").id.value === deleteId) {
+      resetTelegramRecipientForm();
+    }
+    applyTelegramRecipients(data.recipients);
     setAlert("telegram-user-error", "");
     setAlert("telegram-user-ok", "Mapping deleted.");
   } catch (err) {

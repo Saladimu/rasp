@@ -1130,6 +1130,14 @@ input, textarea, select {
   margin-top: 10px;
 }
 
+.recipient-map .table td.actions {
+  flex-wrap: wrap;
+}
+
+.recipient-map .table td.actions .btn {
+  white-space: nowrap;
+}
+
 .admin-wrap {
   margin-top: 20px;
   padding: 8px 4px 24px;

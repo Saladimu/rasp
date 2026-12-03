@@ -480,6 +480,57 @@ def upsert_telegram_recipient(payload: TelegramRecipientPayload) -> dict[str, An
     return public_telegram_recipient(dict(row))
 
 
+def update_telegram_recipient(
+    identifier: str | int,
+    payload: TelegramRecipientPayload,
+) -> dict[str, Any]:
+    with db_session() as conn:
+        text = str(identifier).strip()
+        if text.isdigit():
+            existing = conn.execute(
+                "SELECT * FROM telegram_recipients WHERE id = ?",
+                (int(text),),
+            ).fetchone()
+        else:
+            existing = conn.execute(
+                "SELECT * FROM telegram_recipients WHERE username = ?",
+                (text.lstrip("@"),),
+            ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Telegram recipient mapping not found.")
+        conflict = conn.execute(
+            "SELECT id FROM telegram_recipients WHERE username = ? AND id != ?",
+            (payload.username, existing["id"]),
+        ).fetchone()
+        if conflict:
+            raise HTTPException(
+                status_code=409,
+                detail="Another mapping already uses that username.",
+            )
+        old_username = str(existing["username"])
+        conn.execute(
+            """
+            UPDATE telegram_recipients
+            SET username = ?, chat_id = ?, updated_at = datetime('now')
+            WHERE id = ?
+            """,
+            (payload.username, payload.chat_id, existing["id"]),
+        )
+        if old_username.lower() != payload.username.lower():
+            conn.execute(
+                """
+                UPDATE reminders SET recipient = ?, updated_at = datetime('now')
+                WHERE recipient IN (?, ?)
+                """,
+                (f"@{payload.username}", f"@{old_username}", old_username),
+            )
+        row = conn.execute(
+            "SELECT * FROM telegram_recipients WHERE id = ?",
+            (existing["id"],),
+        ).fetchone()
+    return public_telegram_recipient(dict(row))
+
+
 def delete_telegram_recipient(recipient_id: int) -> None:
     with db_session() as conn:
         cursor = conn.execute("DELETE FROM telegram_recipients WHERE id = ?", (recipient_id,))
@@ -1466,13 +1517,24 @@ def save_telegram_recipient(
     payload: TelegramRecipientPayload,
     _: str = Depends(require_admin),
 ) -> dict[str, Any]:
-    return {"recipient": upsert_telegram_recipient(payload)}
+    recipient = upsert_telegram_recipient(payload)
+    return {"recipient": recipient, "recipients": fetch_telegram_recipients()}
+
+
+@app.put("/api/admin/telegram-recipients/{recipient_id}")
+def edit_telegram_recipient(
+    recipient_id: str,
+    payload: TelegramRecipientPayload,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    recipient = update_telegram_recipient(recipient_id, payload)
+    return {"recipient": recipient, "recipients": fetch_telegram_recipients()}
 
 
 @app.delete("/api/admin/telegram-recipients/{recipient_id}")
 def remove_telegram_recipient(recipient_id: int, _: str = Depends(require_admin)) -> dict[str, Any]:
     delete_telegram_recipient(recipient_id)
-    return {"ok": True}
+    return {"ok": True, "recipients": fetch_telegram_recipients()}
 
 
 @app.get("/api/admin/reminders")
