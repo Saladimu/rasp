@@ -358,6 +358,11 @@ html[data-theme="light"] .alert.success {
   margin: 22px 0;
 }
 
+.db-stats {
+  grid-template-columns: repeat(2, 1fr);
+  margin: 4px 0 18px;
+}
+
 .stat {
   padding: 16px 18px;
   border-radius: 18px;
@@ -1514,4 +1519,5 @@ input, textarea, select {
 @media (max-width: 420px) {
   #clock { display: none; }
   .brand p { display: none; }
+  .db-stats { grid-template-columns: 1fr; }
 }

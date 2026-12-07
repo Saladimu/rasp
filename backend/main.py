@@ -27,7 +27,13 @@ from .auth import (
     verify_password,
 )
 from .config import DATA_DIR, settings
-from .database import db_session, init_db, row_to_dict
+from .database import (
+    db_session,
+    health_history_stats,
+    init_db,
+    purge_health_history,
+    row_to_dict,
+)
 from .alerts import (
     load_alert_settings,
     process_alerts,
@@ -45,6 +51,7 @@ from .models import (
     AppPayload,
     BluetoothPowerPayload,
     HostPayload,
+    HealthHistoryPurgePayload,
     LoginRequest,
     ReminderPayload,
     ReminderTogglePayload,
@@ -1762,6 +1769,24 @@ def delete_healthcheck_host(host: str, _: str = Depends(require_admin)) -> dict[
         return remove_extra_host(host)
     except HealthCheckTargetError as extra_exc:
         raise HTTPException(status_code=400, detail=str(extra_exc)) from extra_exc
+
+
+@app.get("/api/admin/health-history/stats")
+def get_health_history_stats(_: str = Depends(require_admin)) -> dict[str, Any]:
+    return health_history_stats()
+
+
+@app.post("/api/admin/health-history/purge")
+def purge_health_history_endpoint(
+    payload: HealthHistoryPurgePayload,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    if payload.mode == "older_than_days" and payload.days is None:
+        raise HTTPException(
+            status_code=400,
+            detail="days is required when mode is 'older_than_days'.",
+        )
+    return {"ok": True, **purge_health_history(payload.mode, payload.days, payload.vacuum)}
 
 
 @app.post("/api/admin/icons")

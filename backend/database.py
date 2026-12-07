@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 
 from .config import DB_PATH
@@ -143,3 +144,60 @@ def row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return dict(row)
+
+
+def format_size(size_bytes: int) -> str:
+    value = float(max(size_bytes, 0))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{int(value)} B" if unit == "B" else f"{value:.2f} {unit}"
+        value /= 1024
+    return f"{int(size_bytes)} B"
+
+
+def health_history_stats() -> dict[str, Any]:
+    try:
+        size = DB_PATH.stat().st_size
+    except OSError:
+        size = 0
+    with db_session() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM health_history").fetchone()[0]
+    return {
+        "db_size_bytes": size,
+        "db_size_formatted": format_size(size),
+        "health_history_count": int(count),
+    }
+
+
+def _vacuum_database() -> bool:
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=10)
+        try:
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.commit()
+        finally:
+            conn.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
+def purge_health_history(
+    mode: str, days: int | None = None, vacuum: bool = True
+) -> dict[str, Any]:
+    with db_session() as conn:
+        if mode == "all":
+            deleted = conn.execute("DELETE FROM health_history").rowcount
+        else:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=int(days or 0))).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+            deleted = conn.execute(
+                "DELETE FROM health_history WHERE checked_at < ?", (cutoff,)
+            ).rowcount
+    vacuumed = _vacuum_database() if vacuum else False
+    result = health_history_stats()
+    result["deleted"] = int(deleted or 0)
+    result["vacuumed"] = vacuumed
+    return result

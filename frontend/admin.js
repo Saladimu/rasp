@@ -158,6 +158,24 @@ function renderRunCommands() {
   `).join("") || `<tr><td colspan="3" class="muted">No saved commands yet.</td></tr>`;
 }
 
+function formatCount(value) {
+  return (Number(value) || 0).toLocaleString();
+}
+
+function renderHealthHistoryStats(stats) {
+  if (!stats) return;
+  const sizeEl = document.getElementById("db-size");
+  const countEl = document.getElementById("health-history-count");
+  if (sizeEl) sizeEl.textContent = stats.db_size_formatted || "—";
+  if (countEl) countEl.textContent = formatCount(stats.health_history_count);
+}
+
+async function loadHealthHistoryStats() {
+  const data = await api("/api/admin/health-history/stats");
+  renderHealthHistoryStats(data);
+  return data;
+}
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -241,6 +259,7 @@ async function enterAdmin(username) {
   await loadHealthcheckHosts();
   await loadReminders();
   await loadTelegramRecipients();
+  await loadHealthHistoryStats();
 }
 
 document.getElementById("login-form").addEventListener("submit", async (event) => {
@@ -1076,6 +1095,74 @@ document.getElementById("telegram-user-table").addEventListener("click", async (
   } catch (err) {
     setAlert("telegram-user-ok", "");
     setAlert("telegram-user-error", err.message);
+  }
+});
+
+function syncHealthHistoryMode() {
+  const modeSelect = document.getElementById("health-history-mode");
+  const daysWrap = document.getElementById("health-history-days-wrap");
+  if (!modeSelect || !daysWrap) return;
+  daysWrap.classList.toggle("hidden", modeSelect.value !== "older_than_days");
+}
+
+document.getElementById("health-history-mode").addEventListener("change", syncHealthHistoryMode);
+syncHealthHistoryMode();
+
+document.getElementById("db-refresh-btn").addEventListener("click", async () => {
+  const button = document.getElementById("db-refresh-btn");
+  button.disabled = true;
+  try {
+    await loadHealthHistoryStats();
+    setAlert("health-history-error", "");
+    setAlert("health-history-ok", "Database statistics refreshed.");
+  } catch (err) {
+    setAlert("health-history-ok", "");
+    setAlert("health-history-error", err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("health-history-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const mode = document.getElementById("health-history-mode").value;
+  const days = Number(document.getElementById("health-history-days").value || 0);
+  if (mode === "older_than_days" && (!Number.isInteger(days) || days < 1)) {
+    setAlert("health-history-ok", "");
+    setAlert("health-history-error", "Enter a valid number of days (1 or more).");
+    return;
+  }
+  const scope = mode === "all"
+    ? "ALL health history records"
+    : `health history records older than ${days} day${days === 1 ? "" : "s"}`;
+  if (!window.confirm(`Purge ${scope}? This cannot be undone.`)) return;
+  const button = document.getElementById("health-history-purge");
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Purging…";
+  setAlert("health-history-error", "");
+  setAlert("health-history-ok", "");
+  try {
+    const data = await api("/api/admin/health-history/purge", {
+      method: "POST",
+      body: JSON.stringify({
+        mode,
+        days: mode === "older_than_days" ? days : null,
+        vacuum: form.vacuum.checked
+      })
+    });
+    renderHealthHistoryStats(data);
+    const deleted = Number(data.deleted) || 0;
+    setAlert(
+      "health-history-ok",
+      `Purged ${formatCount(deleted)} record${deleted === 1 ? "" : "s"}. ${formatCount(data.health_history_count)} remain.`
+    );
+  } catch (err) {
+    setAlert("health-history-error", err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
   }
 });
 

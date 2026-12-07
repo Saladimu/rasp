@@ -219,6 +219,20 @@ class VisibilityPayload(BaseModel):
     visible: bool
 
 
+class HealthHistoryPurgePayload(BaseModel):
+    mode: str = Field(default="older_than_days", max_length=32)
+    days: Optional[int] = Field(default=None, ge=1, le=3650)
+    vacuum: bool = True
+
+    @field_validator("mode")
+    @classmethod
+    def validate_mode(cls, value: str) -> str:
+        mode = value.strip().lower()
+        if mode not in {"all", "older_than_days"}:
+            raise ValueError("Mode must be 'all' or 'older_than_days'.")
+        return mode
+
+
 class HostPayload(BaseModel):
     host: str = Field(min_length=1, max_length=253)
     previous: Optional[str] = Field(default=None, max_length=253)

@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=27">
+  <link rel="stylesheet" href="/static/style.css?v=41">
 </head>
 <body>
   <div class="shell">
@@ -309,6 +309,61 @@
             </form>
           </div>
         </section>
+
+        <section class="admin-section" data-section="database">
+          <div class="admin-section-head">
+            <button class="section-toggle" type="button" aria-expanded="true">
+              <span class="chevron" aria-hidden="true"></span>
+              <span>
+                <span class="section-title">Database Maintenance</span>
+                <span class="muted">Inspect dashboard.db and purge stored health check history.</span>
+              </span>
+            </button>
+            <button class="btn secondary" id="db-refresh-btn" type="button">Refresh</button>
+          </div>
+          <div class="admin-section-body">
+            <div class="stats db-stats">
+              <div class="stat">
+                <div class="stat-head">
+                  <div class="stat-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+                  </div>
+                  <span>Total DB Size</span>
+                </div>
+                <strong id="db-size">—</strong>
+              </div>
+              <div class="stat">
+                <div class="stat-head">
+                  <div class="stat-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+                  </div>
+                  <span>Health History Records</span>
+                </div>
+                <strong id="health-history-count">—</strong>
+              </div>
+            </div>
+            <form class="form alert-form" id="health-history-form">
+              <div class="alert" id="health-history-error"></div>
+              <div class="alert success" id="health-history-ok"></div>
+              <div class="row">
+                <label>Purge scope
+                  <select id="health-history-mode" name="mode">
+                    <option value="older_than_days">Older than N days</option>
+                    <option value="all">All records</option>
+                  </select>
+                </label>
+                <label id="health-history-days-wrap">Older than (days)
+                  <input id="health-history-days" name="days" type="number" min="1" max="3650" value="7">
+                </label>
+              </div>
+              <label class="check"><input name="vacuum" type="checkbox" checked> Compact database after purge (VACUUM)</label>
+              <p class="muted">Purging health history removes uptime history used by the dashboard sparklines. Applications and websites are not deleted.</p>
+              <div class="actions">
+                <button class="btn danger" id="health-history-purge" type="submit">Purge health_history</button>
+              </div>
+            </form>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -402,6 +457,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=19"></script>
+  <script src="/static/admin.js?v=20"></script>
 </body>
 </html>
