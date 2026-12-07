@@ -11,7 +11,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=39">
+  <link rel="stylesheet" href="/static/style.css?v=40">
 </head>
 <body>
   <div class="shell">
@@ -42,17 +42,17 @@
     </section>
 
     <section class="stats">
-      <div class="stat"><span>Hostname</span><strong id="stat-hostname">Not Available</strong></div>
-      <div class="stat"><span>Device Model</span><strong id="stat-device-model">Not Available</strong></div>
-      <div class="stat"><span>OS Release</span><strong id="stat-os-release">Not Available</strong></div>
-      <div class="stat"><span>Kernel</span><strong id="stat-kernel">Not Available</strong></div>
-      <div class="stat"><span>CPU</span><strong id="stat-cpu">Not Available</strong><em id="stat-cpu-detail"></em></div>
-      <div class="stat"><span>RAM</span><strong id="stat-ram">Not Available</strong><em id="stat-ram-detail"></em></div>
-      <div class="stat"><span>Swap</span><strong id="stat-swap">Not Available</strong><em id="stat-swap-detail"></em></div>
-      <div class="stat"><span>Disk</span><strong id="stat-disk">Not Available</strong><em id="stat-disk-detail"></em></div>
-      <div class="stat" id="stat-temp-card"><span>Temperature</span><strong id="stat-temp">Not Available</strong><em id="stat-temp-detail"></em></div>
-      <div class="stat" id="stat-power-card"><span>Power Delivery</span><strong id="stat-power">Not Available</strong><em id="stat-power-detail"></em></div>
-      <div class="stat"><span>Uptime</span><strong id="stat-uptime">Not Available</strong></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="server" aria-hidden="true"></div><span>Hostname</span></div><strong id="stat-hostname">Not Available</strong></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="circuit-board" aria-hidden="true"></div><span>Device Model</span></div><strong id="stat-device-model">Not Available</strong></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="layers" aria-hidden="true"></div><span>OS Release</span></div><strong id="stat-os-release">Not Available</strong></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="terminal" aria-hidden="true"></div><span>Kernel</span></div><strong id="stat-kernel">Not Available</strong></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="cpu" aria-hidden="true"></div><span>CPU</span></div><strong id="stat-cpu">Not Available</strong><em id="stat-cpu-detail"></em></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="memory-stick" aria-hidden="true"></div><span>RAM</span></div><strong id="stat-ram">Not Available</strong><em id="stat-ram-detail"></em></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="repeat" aria-hidden="true"></div><span>Swap</span></div><strong id="stat-swap">Not Available</strong><em id="stat-swap-detail"></em></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="hard-drive" aria-hidden="true"></div><span>Disk</span></div><strong id="stat-disk">Not Available</strong><em id="stat-disk-detail"></em></div>
+      <div class="stat" id="stat-temp-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="thermometer" aria-hidden="true"></div><span>Temperature</span></div><strong id="stat-temp">Not Available</strong><em id="stat-temp-detail"></em></div>
+      <div class="stat" id="stat-power-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="zap" aria-hidden="true"></div><span>Power Delivery</span></div><strong id="stat-power">Not Available</strong><em id="stat-power-detail"></em></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="clock" aria-hidden="true"></div><span>Uptime</span></div><strong id="stat-uptime">Not Available</strong></div>
     </section>
 
     <div class="toolbar" id="usb-toolbar">
@@ -120,6 +120,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=32"></script>
+  <script src="/static/app.js?v=33"></script>
 </body>
 </html>

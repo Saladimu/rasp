@@ -363,6 +363,28 @@ html[data-theme="light"] .alert.success {
   border-radius: 18px;
 }
 
+.stat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stat-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(94, 234, 212, 0.18), rgba(96, 165, 250, 0.12));
+  color: var(--accent);
+}
+
+.stat-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
 .stat span {
   display: block;
   color: var(--muted);
@@ -1330,6 +1352,9 @@ input, textarea, select {
   }
 
   .stat { padding: 12px; border-radius: 14px; }
+  .stat-head { gap: 8px; }
+  .stat-icon { width: 28px; height: 28px; border-radius: 8px; }
+  .stat-icon svg { width: 16px; height: 16px; }
   .stat span { font-size: 0.7rem; }
   .stat strong { font-size: 1rem; margin-top: 4px; }
   .stat em { font-size: 0.74rem; margin-top: 4px; }
