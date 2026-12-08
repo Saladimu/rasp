@@ -11,7 +11,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=45">
+  <link rel="stylesheet" href="/static/style.css?v=46">
 </head>
 <body>
   <div class="shell">
@@ -46,36 +46,13 @@
       <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="circuit-board" aria-hidden="true"></div><span>Device Model</span></div><strong id="stat-device-model">Not Available</strong></div>
       <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="layers" aria-hidden="true"></div><span>OS Release</span></div><strong id="stat-os-release">Not Available</strong></div>
       <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="terminal" aria-hidden="true"></div><span>Kernel</span></div><strong id="stat-kernel">Not Available</strong></div>
-      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="cpu" aria-hidden="true"></div><span>CPU</span></div><strong id="stat-cpu">Not Available</strong><em id="stat-cpu-detail"></em></div>
-      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="memory-stick" aria-hidden="true"></div><span>RAM</span></div><strong id="stat-ram">Not Available</strong><em id="stat-ram-detail"></em></div>
-      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="repeat" aria-hidden="true"></div><span>Swap</span></div><strong id="stat-swap">Not Available</strong><em id="stat-swap-detail"></em></div>
-      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="hard-drive" aria-hidden="true"></div><span>Disk</span></div><strong id="stat-disk">Not Available</strong><em id="stat-disk-detail"></em></div>
-      <div class="stat" id="stat-temp-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="thermometer" aria-hidden="true"></div><span>Temperature</span></div><strong id="stat-temp">Not Available</strong><em id="stat-temp-detail"></em></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="cpu" aria-hidden="true"></div><span>CPU</span></div><strong id="stat-cpu">Not Available</strong><em id="stat-cpu-detail"></em><div class="stat-spark cpu" id="spark-cpu" aria-hidden="true"></div></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="memory-stick" aria-hidden="true"></div><span>RAM</span></div><strong id="stat-ram">Not Available</strong><em id="stat-ram-detail"></em><div class="stat-spark ram" id="spark-ram" aria-hidden="true"></div></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="repeat" aria-hidden="true"></div><span>Swap</span></div><strong id="stat-swap">Not Available</strong><em id="stat-swap-detail"></em><div class="stat-spark swap" id="spark-swap" aria-hidden="true"></div></div>
+      <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="hard-drive" aria-hidden="true"></div><span>Disk</span></div><strong id="stat-disk">Not Available</strong><em id="stat-disk-detail"></em><div class="stat-spark disk" id="spark-disk" aria-hidden="true"></div></div>
+      <div class="stat" id="stat-temp-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="thermometer" aria-hidden="true"></div><span>Temperature</span></div><strong id="stat-temp">Not Available</strong><em id="stat-temp-detail"></em><div class="stat-spark temp" id="spark-temp" aria-hidden="true"></div></div>
       <div class="stat" id="stat-power-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="zap" aria-hidden="true"></div><span>Power Delivery</span></div><strong id="stat-power">Not Available</strong><em id="stat-power-detail"></em></div>
       <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="clock" aria-hidden="true"></div><span>Uptime</span></div><strong id="stat-uptime">Not Available</strong></div>
-    </section>
-
-    <div class="toolbar">
-      <div>
-        <h2 class="section-title">System Resources</h2>
-        <p class="muted">CPU, memory, disk, and temperature over the last 24 hours.</p>
-      </div>
-    </div>
-    <section class="chart-panel" id="resource-panel">
-      <div class="chart-head">
-        <div class="chart-legend" id="resource-legend">
-          <span class="legend-item"><i class="legend-dot cpu"></i>CPU <strong id="metric-cpu">—</strong></span>
-          <span class="legend-item"><i class="legend-dot ram"></i>RAM <strong id="metric-ram">—</strong></span>
-          <span class="legend-item"><i class="legend-dot disk"></i>Disk <strong id="metric-disk">—</strong></span>
-          <span class="legend-item"><i class="legend-dot temp"></i>Temp <strong id="metric-temp">—</strong></span>
-        </div>
-        <span class="chart-window" id="resource-window">Last 24 hours</span>
-      </div>
-      <div class="chart-canvas" id="resource-chart-wrap">
-        <svg id="resource-chart" role="img" aria-label="System resource usage over the last 24 hours"></svg>
-        <div class="chart-tooltip hidden" id="resource-tooltip"></div>
-      </div>
-      <p class="chart-empty" id="resource-empty">Collecting samples…</p>
     </section>
 
     <div class="toolbar" id="usb-toolbar">
@@ -143,6 +120,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=35"></script>
+  <script src="/static/app.js?v=36"></script>
 </body>
 </html>

@@ -545,6 +545,22 @@ def _read_meminfo_swap(path: str) -> tuple[int, int] | None:
         return None
 
 
+def _swap_usage() -> tuple[int, int] | None:
+    try:
+        import psutil
+
+        stat = psutil.swap_memory()
+        if stat.total:
+            return int(stat.total), int(stat.used)
+    except Exception:
+        pass
+    for path in ("/proc/meminfo", "/proc/1/root/proc/meminfo"):
+        parsed = _read_meminfo_swap(path)
+        if parsed and parsed[0]:
+            return parsed
+    return None
+
+
 _SKIP_FS = {
     "proc",
     "sysfs",
@@ -1885,10 +1901,11 @@ def _parse_temp_c(value: str | None) -> float | None:
 
 
 def collect_resource_metrics() -> dict[str, Any]:
-    """Lightweight CPU/RAM/disk/temperature sample for trend history."""
+    """Lightweight CPU/RAM/swap/disk/temperature sample for trend history."""
     metrics: dict[str, Any] = {
         "cpu_pct": None,
         "ram_pct": None,
+        "swap_pct": None,
         "disk_pct": None,
         "temp_c": None,
     }
@@ -1899,6 +1916,9 @@ def collect_resource_metrics() -> dict[str, Any]:
         if sample is not None:
             metrics["cpu_pct"] = round(sample, 1)
         metrics["ram_pct"] = round(psutil.virtual_memory().percent, 1)
+        swap = _swap_usage()
+        if swap:
+            metrics["swap_pct"] = round((swap[1] / swap[0]) * 100, 1)
         metrics["disk_pct"] = round(psutil.disk_usage("/").percent, 1)
     except Exception:
         pass
@@ -1944,16 +1964,9 @@ def _collect_server_info_uncached() -> dict[str, Any]:
         ram = f"{memory.percent:.1f}%"
         ram_pct = round(memory.percent, 1)
         ram_detail = f"{format_bytes(memory.used)} / {format_bytes(memory.total)}"
-        swap_stat = psutil.swap_memory()
-        swap_total = swap_stat.total
-        swap_used = swap_stat.used
-        if not swap_total:
-            for path in ("/proc/meminfo", "/proc/1/root/proc/meminfo"):
-                parsed = _read_meminfo_swap(path)
-                if parsed and parsed[0]:
-                    swap_total, swap_used = parsed
-                    break
-        if swap_total:
+        swap_usage = _swap_usage()
+        if swap_usage:
+            swap_total, swap_used = swap_usage
             swap = f"{(swap_used / swap_total) * 100:.1f}%"
             swap_detail = f"{format_bytes(swap_used)} / {format_bytes(swap_total)}"
         else:

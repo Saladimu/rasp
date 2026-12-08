@@ -239,236 +239,89 @@ function latencyBar(ms) {
   return `<div class="latency-bar"><span style="width:${pct}%"></span></div>`;
 }
 
-const RESOURCE_FIELDS = [
-  { key: "cpu", label: "CPU", cls: "cpu", axis: "left", unit: "%" },
-  { key: "ram", label: "RAM", cls: "ram", axis: "left", unit: "%" },
-  { key: "disk", label: "Disk", cls: "disk", axis: "left", unit: "%" },
-  { key: "temp", label: "Temp", cls: "temp", axis: "right", unit: "°C" },
+const CARD_METRICS = [
+  { key: "cpu", spark: "spark-cpu", label: "CPU" },
+  { key: "ram", spark: "spark-ram", label: "RAM" },
+  { key: "swap", spark: "spark-swap", label: "Swap" },
+  { key: "disk", spark: "spark-disk", label: "Disk" },
+  { key: "temp", spark: "spark-temp", label: "Temperature" },
 ];
 
-let resourceMetrics = null;
-let resourceResizeBound = false;
-let resourceHoverBound = false;
+let cardMetrics = null;
+let cardResizeBound = false;
 
-function svgNode(name, attrs = {}, text) {
+function sparkNode(name, attrs = {}) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", name);
   Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
-  if (text != null) node.textContent = text;
   return node;
 }
 
-function formatMetricValue(value, unit) {
-  const number = Number(value);
-  if (value == null || Number.isNaN(number)) return "—";
-  return `${number.toFixed(1)}${unit}`;
+function metricPoints(key) {
+  return (cardMetrics?.points || [])
+    .filter((point) => !Number.isNaN(Date.parse(point.t)) && point[key] != null)
+    .map((point) => ({ time: Date.parse(point.t), value: Number(point[key]) }))
+    .filter((point) => Number.isFinite(point.value));
 }
 
-function chartClock(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function seriesPath(points, xScale, yScale, key) {
-  let path = "";
-  let drawing = false;
-  points.forEach((point) => {
-    const value = point[key];
-    if (value == null) {
-      drawing = false;
-      return;
-    }
-    const x = xScale(Date.parse(point.t));
-    const y = yScale(value);
-    path += `${drawing ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)} `;
-    drawing = true;
-  });
-  return path.trim();
-}
-
-function seriesArea(points, xScale, yScale, key, baseline) {
-  let area = "";
-  let current = [];
-  const flush = () => {
-    if (current.length > 1) {
-      area += `M${current[0].x.toFixed(1)} ${baseline.toFixed(1)} `;
-      area += current.map((point) => `L${point.x.toFixed(1)} ${point.y.toFixed(1)} `).join("");
-      area += `L${current[current.length - 1].x.toFixed(1)} ${baseline.toFixed(1)} Z `;
-    }
-    current = [];
-  };
-  points.forEach((point) => {
-    const value = point[key];
-    if (value == null) {
-      flush();
-      return;
-    }
-    current.push({ x: xScale(Date.parse(point.t)), y: yScale(value) });
-  });
-  flush();
-  return area.trim();
-}
-
-function renderResourceChart() {
-  const svg = document.getElementById("resource-chart");
-  const wrap = document.getElementById("resource-chart-wrap");
-  const empty = document.getElementById("resource-empty");
-  if (!svg || !wrap || !empty) return;
-  const points = (resourceMetrics?.points || []).filter((point) => !Number.isNaN(Date.parse(point.t)));
-  svg.innerHTML = "";
-  svg._resourceChart = null;
-  const tooltip = document.getElementById("resource-tooltip");
-  if (tooltip) tooltip.classList.add("hidden");
+function renderStatSpark(metric) {
+  const host = document.getElementById(metric.spark);
+  if (!host) return;
+  const points = metricPoints(metric.key);
   if (points.length < 2) {
-    empty.hidden = false;
-    empty.textContent = points.length ? "Collecting more samples…" : "Collecting samples…";
-    svg.setAttribute("viewBox", "0 0 720 220");
-    svg.setAttribute("height", "220");
+    host.innerHTML = `<span class="stat-spark-empty">${points.length ? "Collecting trend…" : "No trend data yet"}</span>`;
     return;
   }
-  empty.hidden = true;
-  const width = Math.max(280, wrap.clientWidth || 720);
-  const height = width < 480 ? 190 : 230;
-  const margin = { top: 12, right: 40, bottom: 24, left: 34 };
-  const plotWidth = width - margin.left - margin.right;
-  const plotHeight = height - margin.top - margin.bottom;
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.setAttribute("height", String(height));
-  const start = Date.parse(resourceMetrics.start) || Date.parse(points[0].t);
-  const end = Date.parse(resourceMetrics.end) || Date.parse(points[points.length - 1].t);
-  const span = Math.max(end - start, 1);
-  const xScale = (time) => margin.left + ((time - start) / span) * plotWidth;
-  const yScale = (value) =>
-    margin.top + (1 - Math.max(0, Math.min(100, Number(value))) / 100) * plotHeight;
-
-  const group = svgNode("g");
-  [0, 25, 50, 75, 100].forEach((value) => {
-    const y = yScale(value);
-    group.appendChild(svgNode("line", {
-      x1: margin.left, y1: y, x2: margin.left + plotWidth, y2: y, class: "chart-grid",
-    }));
-    group.appendChild(svgNode("text", {
-      x: margin.left - 8, y: y + 4, class: "chart-axis", "text-anchor": "end",
-    }, String(value)));
-  });
-  [0, 50, 100].forEach((value) => {
-    group.appendChild(svgNode("text", {
-      x: margin.left + plotWidth + 8, y: yScale(value) + 4, class: "chart-axis", "text-anchor": "start",
-    }, `${value}°`));
-  });
-  const labelCount = width < 480 ? 3 : 5;
-  for (let index = 0; index < labelCount; index += 1) {
-    const time = start + (span * index) / (labelCount - 1);
-    const anchor = index === 0 ? "start" : index === labelCount - 1 ? "end" : "middle";
-    group.appendChild(svgNode("text", {
-      x: xScale(time), y: height - 6, class: "chart-axis", "text-anchor": anchor,
-    }, chartClock(time)));
+  const width = 160;
+  const height = 40;
+  const pad = 3;
+  const values = points.map((point) => point.value);
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    min -= 1;
+    max += 1;
   }
-
-  const area = seriesArea(points, xScale, yScale, "cpu", yScale(0));
-  if (area) group.appendChild(svgNode("path", { d: area, class: "chart-area series-cpu-area" }));
-
-  RESOURCE_FIELDS.forEach((field) => {
-    const path = seriesPath(points, xScale, yScale, field.key);
-    if (path) group.appendChild(svgNode("path", { d: path, class: `chart-line series-${field.cls}` }));
-    const latest = [...points].reverse().find((point) => point[field.key] != null);
-    if (latest) {
-      group.appendChild(svgNode("circle", {
-        cx: xScale(Date.parse(latest.t)).toFixed(1),
-        cy: yScale(latest[field.key]).toFixed(1),
-        r: 2.6,
-        class: `chart-point series-${field.cls}`,
-      }));
-    }
+  const start = Date.parse(cardMetrics?.start) || points[0].time;
+  const end = Date.parse(cardMetrics?.end) || points[points.length - 1].time;
+  const span = Math.max(end - start, 1);
+  const x = (time) => pad + ((time - start) / span) * (width - pad * 2);
+  const y = (value) => height - pad - ((value - min) / (max - min)) * (height - pad * 2);
+  const line = points
+    .map((point, index) => `${index === 0 ? "M" : "L"}${x(point.time).toFixed(1)} ${y(point.value).toFixed(1)}`)
+    .join(" ");
+  const firstX = x(points[0].time).toFixed(1);
+  const lastX = x(points[points.length - 1].time).toFixed(1);
+  const baseline = (height - pad).toFixed(1);
+  const area = `${line} L${lastX} ${baseline} L${firstX} ${baseline} Z`;
+  const svg = sparkNode("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    preserveAspectRatio: "none",
+    role: "img",
+    "aria-label": `${metric.label} over the last 24 hours`,
   });
-  svg.appendChild(group);
-  svg._resourceChart = { points, xScale, start, end, margin, plotWidth, width, height };
-}
-
-function bindResourceHover() {
-  const svg = document.getElementById("resource-chart");
-  const tooltip = document.getElementById("resource-tooltip");
-  if (!svg || !tooltip) return;
-  const hide = () => {
-    tooltip.classList.add("hidden");
-    const line = svg.querySelector(".chart-hover-line");
-    if (line) line.remove();
-  };
-  svg.addEventListener("pointermove", (event) => {
-    const chart = svg._resourceChart;
-    if (!chart) {
-      hide();
-      return;
-    }
-    const rect = svg.getBoundingClientRect();
-    const localX = ((event.clientX - rect.left) / rect.width) * chart.width;
-    if (localX < chart.margin.left || localX > chart.margin.left + chart.plotWidth) {
-      hide();
-      return;
-    }
-    const time = chart.start + ((localX - chart.margin.left) / chart.plotWidth) * (chart.end - chart.start);
-    let nearest = chart.points[0];
-    let best = Infinity;
-    chart.points.forEach((point) => {
-      const distance = Math.abs(Date.parse(point.t) - time);
-      if (distance < best) {
-        best = distance;
-        nearest = point;
-      }
-    });
-    const x = chart.xScale(Date.parse(nearest.t));
-    let line = svg.querySelector(".chart-hover-line");
-    if (!line) {
-      line = svgNode("line", { class: "chart-hover-line" });
-      svg.appendChild(line);
-    }
-    line.setAttribute("x1", x);
-    line.setAttribute("x2", x);
-    line.setAttribute("y1", chart.margin.top);
-    line.setAttribute("y2", chart.height - chart.margin.bottom);
-    const rows = RESOURCE_FIELDS.map((field) =>
-      `<span><i class="legend-dot ${field.cls}"></i>${field.label} <strong>${formatMetricValue(nearest[field.key], field.unit)}</strong></span>`
-    ).join("");
-    tooltip.innerHTML = `<b>${chartClock(nearest.t)}</b>${rows}`;
-    tooltip.classList.remove("hidden");
-    const panel = document.getElementById("resource-panel");
-    const panelRect = panel.getBoundingClientRect();
-    const left = Math.min(
-      Math.max(8, event.clientX - panelRect.left + 14),
-      panelRect.width - tooltip.offsetWidth - 8
-    );
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${Math.max(8, event.clientY - panelRect.top + 14)}px`;
-  });
-  svg.addEventListener("pointerleave", hide);
+  svg.appendChild(sparkNode("path", { d: area, class: "stat-spark-area" }));
+  svg.appendChild(sparkNode("path", { d: line, class: "stat-spark-line" }));
+  const latest = points[points.length - 1];
+  svg.appendChild(sparkNode("circle", {
+    cx: x(latest.time).toFixed(1),
+    cy: y(latest.value).toFixed(1),
+    r: "2.4",
+    class: "stat-spark-dot",
+  }));
+  host.innerHTML = "";
+  host.appendChild(svg);
 }
 
 function applyMetrics(metrics) {
-  resourceMetrics = metrics || null;
-  const points = metrics?.points || [];
-  RESOURCE_FIELDS.forEach((field) => {
-    const target = document.getElementById(`metric-${field.key}`);
-    if (!target) return;
-    const latest = [...points].reverse().find((point) => point[field.key] != null);
-    target.textContent = latest ? formatMetricValue(latest[field.key], field.unit) : "—";
-  });
-  const windowEl = document.getElementById("resource-window");
-  if (windowEl) {
-    const hours = Number(metrics?.hours) || 24;
-    windowEl.textContent = hours === 1 ? "Last hour" : `Last ${hours} hours`;
-  }
-  renderResourceChart();
-  if (!resourceResizeBound) {
-    resourceResizeBound = true;
+  cardMetrics = metrics || null;
+  CARD_METRICS.forEach(renderStatSpark);
+  if (!cardResizeBound) {
+    cardResizeBound = true;
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(renderResourceChart, 120);
+      resizeTimer = setTimeout(() => CARD_METRICS.forEach(renderStatSpark), 120);
     });
-  }
-  if (!resourceHoverBound) {
-    resourceHoverBound = true;
-    bindResourceHover();
   }
 }
 

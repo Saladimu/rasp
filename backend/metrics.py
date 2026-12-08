@@ -5,10 +5,11 @@ from .database import db_session
 
 METRICS_RETENTION_DAYS = 7
 METRICS_TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-METRIC_COLUMNS = ("cpu_pct", "ram_pct", "disk_pct", "temp_c")
+METRIC_COLUMNS = ("cpu_pct", "ram_pct", "swap_pct", "disk_pct", "temp_c")
 SERIES_KEYS = {
     "cpu_pct": "cpu",
     "ram_pct": "ram",
+    "swap_pct": "swap",
     "disk_pct": "disk",
     "temp_c": "temp",
 }
@@ -55,8 +56,9 @@ def record_metrics(sample: dict[str, Any]) -> None:
     with db_session() as conn:
         conn.execute(
             """
-            INSERT INTO system_metrics (captured_at, cpu_pct, ram_pct, disk_pct, temp_c)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO system_metrics
+                (captured_at, cpu_pct, ram_pct, swap_pct, disk_pct, temp_c)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (datetime.now(timezone.utc).strftime(METRICS_TS_FORMAT), *values),
         )
@@ -72,7 +74,7 @@ def metrics_series(hours: int = 24, max_points: int = 96) -> dict[str, Any]:
     with db_session() as conn:
         rows = conn.execute(
             """
-            SELECT captured_at, cpu_pct, ram_pct, disk_pct, temp_c
+            SELECT captured_at, cpu_pct, ram_pct, swap_pct, disk_pct, temp_c
             FROM system_metrics
             WHERE captured_at >= ?
             ORDER BY captured_at ASC

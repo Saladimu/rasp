@@ -108,6 +108,7 @@ def init_db() -> None:
                 captured_at TEXT NOT NULL,
                 cpu_pct REAL,
                 ram_pct REAL,
+                swap_pct REAL,
                 disk_pct REAL,
                 temp_c REAL
             );
@@ -166,6 +167,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE apps ADD COLUMN kind TEXT NOT NULL DEFAULT 'application'")
         if "visible" not in columns:
             conn.execute("ALTER TABLE apps ADD COLUMN visible INTEGER NOT NULL DEFAULT 1")
+        metric_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(system_metrics)").fetchall()
+        }
+        if "swap_pct" not in metric_columns:
+            conn.execute("ALTER TABLE system_metrics ADD COLUMN swap_pct REAL")
         reminder_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(reminders)").fetchall()
         }

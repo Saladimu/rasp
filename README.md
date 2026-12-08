@@ -9,7 +9,7 @@ A lightweight, self-hosted control panel for a personal home server. It provides
 - Bluetooth power toggle also sets the adapter discoverable and pairable
 - Backend health checks over HTTP, HTTPS, or TCP (avoids browser CORS limits)
 - 24h/7d uptime history, latency bars, and sparklines from stored probe results
-- 24h system-resource trend chart for CPU, RAM, disk, and temperature
+- 24h trend sparklines on the CPU, RAM, swap, disk, and temperature cards
 - 7-day health-check activity chart in Admin > Database Maintenance
 - Telegram or HTTPS webhook alerts after consecutive failures, with optional quiet hours
 - Installable PWA with cached CSS/JS for faster repeat visits
@@ -178,7 +178,7 @@ CPU, RAM, swap, disk, and uptime are read from the dashboard host with `psutil`.
 
 Docker Compose runs the dashboard `privileged` with `pid: host` so `vcgencmd` can reach the Pi firmware. Rebuild after pulling: `docker compose up -d --build`.
 
-The monitor loop stores a lightweight CPU/RAM/disk/temperature sample every interval in `system_metrics`. Samples are kept for 7 days and downsample to at most 96 points for the 24h chart.
+A background loop stores a lightweight CPU/RAM/swap/disk/temperature sample every interval in `system_metrics`. Samples are kept for 7 days and downsample to at most 96 points for the 24h sparklines on the CPU, RAM, swap, disk, and temperature cards.
 
 ## Uptime history
 

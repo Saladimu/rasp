@@ -23,10 +23,10 @@ backend/
   auth.py           Session cookies, CSRF, login rate limiting, bcrypt hashes
   health.py         HTTP/TCP health checks and status cache
   history.py        Uptime history storage and summaries
-  metrics.py        System CPU/RAM/disk/temperature history and chart series
+  metrics.py        System CPU/RAM/swap/disk/temperature history and chart series
   alerts.py         Telegram/webhook alerts and alert settings
   ssrf.py           Health-target allowlist and private-address protections
-  serverinfo.py     CPU/RAM/disk/temperature/USB host metrics
+  serverinfo.py     CPU/RAM/swap/disk/temperature/USB host metrics
   seed.py           First-run admin and default application seeding
   command_safety.py Rejects commands that start with sudo
 frontend/
