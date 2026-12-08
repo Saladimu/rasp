@@ -195,6 +195,7 @@ def health_history_stats() -> dict[str, Any]:
         "db_size_formatted": format_size(size),
         "health_history_count": int(count),
         "backups": list_backups(),
+        "backup_dir": str(BACKUP_DIR),
     }
 
 

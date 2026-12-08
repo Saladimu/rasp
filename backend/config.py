@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     )
 
     data_dir: Path = BASE_DIR / "data"
+    backup_dir: str = ""
     admin_username: str = "admin"
     admin_password: str = ""
     reset_admin_password: bool = False
@@ -45,7 +46,12 @@ settings = Settings()
 DATA_DIR = Path(settings.data_dir)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 (DATA_DIR / "icons").mkdir(parents=True, exist_ok=True)
-BACKUP_DIR = DATA_DIR / "backups"
+if settings.backup_dir:
+    BACKUP_DIR = Path(settings.backup_dir).expanduser()
+    if not BACKUP_DIR.is_absolute():
+        BACKUP_DIR = BASE_DIR / BACKUP_DIR
+else:
+    BACKUP_DIR = DATA_DIR / "backups"
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "dashboard.db"
 

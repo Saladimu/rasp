@@ -11,9 +11,14 @@ services:
       - .env
     environment:
       DATA_DIR: /app/data
+      # Server-side DB backups. Override BACKUP_DIR in .env to use
+      # /app/data/backups if you do not want a separate host mount.
+      BACKUP_DIR: ${BACKUP_DIR:-/backups}
       DASHBOARD_NAME: Saladimu Server
     volumes:
       - ./data:/app/data
+      # Host ./backups (i.e. /home/pi/homeserver/backups) -> container /backups.
+      - ./backups:/backups
       - /dev:/dev
       - /sys:/sys:ro
       - /run/udev:/run/udev:ro

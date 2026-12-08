@@ -27,6 +27,7 @@ from .auth import (
     require_admin,
     set_session_cookies,
     too_many_attempts,
+    verify_admin_password,
     verify_password,
 )
 from .config import DATA_DIR, settings
@@ -1844,8 +1845,24 @@ def download_database_backup(
 async def restore_database_endpoint(
     file: UploadFile | None = File(None),
     filename: str | None = Form(None),
-    _: str = Depends(require_admin),
+    password: str | None = Form(None),
+    username: str = Depends(require_admin),
 ) -> dict[str, Any]:
+    if not password or not password.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Admin password is required to restore a backup.",
+        )
+    try:
+        password_ok = await asyncio.to_thread(
+            verify_admin_password, username, password
+        )
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(
+            status_code=503, detail="Database is busy; try again in a moment."
+        ) from exc
+    if not password_ok:
+        raise HTTPException(status_code=403, detail="Invalid admin password.")
     has_upload = file is not None and bool(file.filename)
     has_filename = bool(filename and filename.strip())
     if has_upload == has_filename:

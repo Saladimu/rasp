@@ -8,3 +8,5 @@ venv
 data/dashboard.db
 data/.session_secret
 README.md
+
+backups

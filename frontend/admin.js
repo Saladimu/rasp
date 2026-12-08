@@ -166,8 +166,10 @@ function renderHealthHistoryStats(stats) {
   if (!stats) return;
   const sizeEl = document.getElementById("db-size");
   const countEl = document.getElementById("health-history-count");
+  const pathEl = document.getElementById("db-backup-path");
   if (sizeEl) sizeEl.textContent = stats.db_size_formatted || "—";
   if (countEl) countEl.textContent = formatCount(stats.health_history_count);
+  if (pathEl) pathEl.textContent = stats.backup_dir || "—";
   renderBackupOptions(stats.backups);
 }
 
@@ -1277,8 +1279,10 @@ document.getElementById("db-restore-form").addEventListener("submit", async (eve
   event.preventDefault();
   const fileInput = document.getElementById("db-restore-file");
   const select = document.getElementById("db-restore-select");
+  const passwordInput = document.getElementById("db-restore-password");
   const file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
   const selected = select.value;
+  const password = passwordInput.value;
   if (!file && !selected) {
     setAlert("db-restore-ok", "");
     setAlert("db-restore-error", "Choose a .gz file to upload or a stored server backup.");
@@ -1289,8 +1293,14 @@ document.getElementById("db-restore-form").addEventListener("submit", async (eve
     setAlert("db-restore-error", "Backup must be a .gz file.");
     return;
   }
+  if (!password.trim()) {
+    setAlert("db-restore-ok", "");
+    setAlert("db-restore-error", "Enter your admin password to restore a backup.");
+    passwordInput.focus();
+    return;
+  }
   const label = file ? file.name : selected;
-  if (!window.confirm(`Restore "${label}"?\n\nThis overwrites the current dashboard.db. A safety backup will be created first.`)) return;
+  if (!window.confirm(`Restore "${label}"?\n\nThis overwrites the current dashboard.db. Your admin password will be verified and a safety backup will be created first.`)) return;
   const button = document.getElementById("db-restore-btn");
   const original = button.textContent;
   button.disabled = true;
@@ -1301,6 +1311,7 @@ document.getElementById("db-restore-form").addEventListener("submit", async (eve
     const body = new FormData();
     if (file) body.append("file", file);
     else body.append("filename", selected);
+    body.append("password", password);
     const headers = {};
     if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
     const res = await fetch("/api/admin/database/restore", {
@@ -1314,6 +1325,7 @@ document.getElementById("db-restore-form").addEventListener("submit", async (eve
     renderHealthHistoryStats(data);
     fileInput.value = "";
     select.value = "";
+    passwordInput.value = "";
     await loadAdminLists();
     await loadHealthHistoryStats();
     setAlert(

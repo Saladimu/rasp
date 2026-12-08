@@ -154,10 +154,10 @@ Admin (session cookie required):
 - `POST /api/admin/healthcheck-hosts`
 - `PUT /api/admin/healthcheck-hosts`
 - `DELETE /api/admin/healthcheck-hosts?host=`
-- `GET /api/admin/health-history/stats` — DB size, health history count, stored backups
+- `GET /api/admin/health-history/stats` — DB size, health history count, backup directory, stored backups
 - `POST /api/admin/health-history/purge` — `{"mode":"older_than_days","days":7,"vacuum":true}` or `{"mode":"all","vacuum":false}`
-- `POST /api/admin/database/backup?save=true` — download a consistent `dashboard-*.db.gz`; `save=true` also keeps a copy in `DATA_DIR/backups`
-- `POST /api/admin/database/restore` — multipart `file` (`.gz`) or `filename` of a stored server backup
+- `POST /api/admin/database/backup?save=true` — download a consistent `dashboard-*.db.gz`; `save=true` also keeps a copy in `BACKUP_DIR`
+- `POST /api/admin/database/restore` — multipart `file` (`.gz`) or `filename` of a stored server backup, plus the current admin `password`
 - `POST /api/usb/mount`
 - `POST /api/usb/unmount`
 - `POST /api/bluetooth/power`
@@ -194,9 +194,15 @@ A recovery message is sent when a previously down service comes back online. Use
 ## Backup and update
 
 Admin > Database Maintenance can download a consistent gzip snapshot of
-`dashboard.db` (`.db.gz`) and restore one by upload or from a stored copy in
-`data/backups/`. Restores run an SQLite integrity check and create a safety
-backup before replacing the live database.
+`dashboard.db` (`.db.gz`) and restore one by upload or from a stored server
+copy. Restoring requires the current admin password, runs an SQLite integrity
+check, and creates a safety backup before replacing the live database.
+
+Server-side backups are stored in `BACKUP_DIR`. Local runs default to
+`DATA_DIR/backups`. Docker Compose sets `BACKUP_DIR=/backups` and mounts host
+`./backups` (i.e. `/home/pi/homeserver/backups`) into the container, so backups
+survive container rebuilds. Set `BACKUP_DIR=/app/data/backups` in `.env` to
+keep them inside the existing data mount instead.
 
 You can also back up the SQLite database and uploaded icons manually:
 
@@ -251,3 +257,4 @@ The `./data` directory is mounted as a volume, so applications and the admin acc
 | `ALERT_QUIET_END` | Quiet-hours end, `HH:MM` |
 | `ALERT_TIMEZONE` | IANA timezone for quiet hours |
 | `DATA_DIR` | SQLite and icon storage directory |
+| `BACKUP_DIR` | Server-side DB backup directory; defaults to `DATA_DIR/backups`, Docker Compose uses `/backups` |

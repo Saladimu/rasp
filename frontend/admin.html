@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=42">
+  <link rel="stylesheet" href="/static/style.css?v=43">
 </head>
 <body>
   <div class="shell">
@@ -367,7 +367,8 @@
               <div class="alert success" id="db-backup-ok"></div>
               <strong class="form-heading">Backup</strong>
               <p class="muted">Download a consistent gzip snapshot of dashboard.db. The copy is taken with SQLite's online backup API, so active writes cannot corrupt it.</p>
-              <label class="check"><input id="db-backup-save" name="save" type="checkbox"> Keep a copy on the server (DATA_DIR/backups)</label>
+              <p class="muted">Server copies are stored in <span class="db-path" id="db-backup-path">…</span>.</p>
+              <label class="check"><input id="db-backup-save" name="save" type="checkbox"> Keep a copy on the server</label>
               <div class="actions">
                 <button class="btn" id="db-backup-btn" type="submit">Download backup (*.db.gz)</button>
               </div>
@@ -376,7 +377,7 @@
               <div class="alert" id="db-restore-error"></div>
               <div class="alert success" id="db-restore-ok"></div>
               <strong class="form-heading">Restore</strong>
-              <p class="db-warning">Restoring overwrites the live dashboard.db with the selected backup. A safety backup is created automatically first.</p>
+              <p class="db-warning">Restoring overwrites the live dashboard.db with the selected backup. Your admin password is verified first, and a safety backup is created automatically.</p>
               <label>Upload backup (*.gz)
                 <input id="db-restore-file" name="file" type="file" accept=".gz,application/gzip,application/x-gzip">
               </label>
@@ -384,6 +385,9 @@
                 <select id="db-restore-select" name="filename">
                   <option value="">No stored backups</option>
                 </select>
+              </label>
+              <label>Admin Password
+                <input id="db-restore-password" name="password" type="password" autocomplete="current-password" required>
               </label>
               <div class="actions">
                 <button class="btn danger" id="db-restore-btn" type="submit">Restore Backup</button>
@@ -484,6 +488,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=21"></script>
+  <script src="/static/admin.js?v=22"></script>
 </body>
 </html>

@@ -139,11 +139,13 @@ Settings live in `backend/config.py` and are loaded from `.env`
 - `DATA_DIR/dashboard.db` is the main database; it uses WAL and foreign keys.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
-- `DATA_DIR/backups/` stores server-side `dashboard-*.db.gz` snapshots from
-  Admin > Database Maintenance. Backups use SQLite's online backup API; restore
+- `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from
+  Admin > Database Maintenance. It defaults to `DATA_DIR/backups`; Docker
+  Compose sets `/backups` and mounts host `./backups` there. Backups use
+  SQLite's online backup API; restore requires the current admin password,
   validates the SQLite header and `PRAGMA integrity_check`, then keeps a
   pre-restore safety backup before replacing the live database.
-- In Docker, `./data` is mounted at `/app/data`.
+- In Docker, `./data` is mounted at `/app/data` and `./backups` at `/backups`.
 - Back up the database and icons before upgrades:
 
 ```bash

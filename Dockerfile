@@ -14,7 +14,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends util-linux bluez rfkill \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir -r /app/backend/requirements.txt \
-    && mkdir -p /app/data/icons
+    && mkdir -p /app/data/icons /backups
 
 EXPOSE 8000
 

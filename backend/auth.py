@@ -29,6 +29,19 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def verify_admin_password(username: str, password: str) -> bool:
+    if not password:
+        return False
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM admin_users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    if row is None:
+        return False
+    return verify_password(password, row["password_hash"])
+
+
 def _sign(payload: str) -> str:
     return hmac.new(SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
