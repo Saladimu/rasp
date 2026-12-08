@@ -308,6 +308,42 @@ html[data-theme="light"] .alert.success {
   background: var(--surface);
 }
 
+.form-heading {
+  display: block;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+}
+
+.db-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(250, 204, 21, 0.12);
+  color: #fde68a;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+html[data-theme="light"] .db-warning {
+  background: rgba(202, 138, 4, 0.14);
+  color: #854d0e;
+}
+
+input[type="file"] {
+  padding: 9px 10px;
+  font-size: 0.86rem;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(94, 234, 212, 0.12);
+  color: var(--text);
+  cursor: pointer;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card, .btn { transition: none; }
   .card:hover, .btn:hover { transform: none; }

@@ -11,3 +11,5 @@ data/icons/*
 venv/
 *.log
 .DS_Store
+
+data/backups/

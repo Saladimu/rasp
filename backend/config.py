@@ -45,6 +45,8 @@ settings = Settings()
 DATA_DIR = Path(settings.data_dir)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 (DATA_DIR / "icons").mkdir(parents=True, exist_ok=True)
+BACKUP_DIR = DATA_DIR / "backups"
+BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "dashboard.db"
 
 

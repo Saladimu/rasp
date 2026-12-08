@@ -1,18 +1,21 @@
 import asyncio
 import logging
+import os
 import re
 import secrets
 import sqlite3
+import tempfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.middleware.gzip import GZipMiddleware
 
 from .auth import (
@@ -28,10 +31,16 @@ from .auth import (
 )
 from .config import DATA_DIR, settings
 from .database import (
+    MAX_BACKUP_UPLOAD_BYTES,
+    DatabaseBusyError,
+    RestoreError,
+    create_database_backup,
     db_session,
     health_history_stats,
     init_db,
     purge_health_history,
+    resolve_backup_filename,
+    restore_database_from_gzip,
     row_to_dict,
 )
 from .alerts import (
@@ -1773,7 +1782,10 @@ def delete_healthcheck_host(host: str, _: str = Depends(require_admin)) -> dict[
 
 @app.get("/api/admin/health-history/stats")
 def get_health_history_stats(_: str = Depends(require_admin)) -> dict[str, Any]:
-    return health_history_stats()
+    try:
+        return health_history_stats()
+    except DatabaseBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/api/admin/health-history/purge")
@@ -1786,7 +1798,103 @@ def purge_health_history_endpoint(
             status_code=400,
             detail="days is required when mode is 'older_than_days'.",
         )
-    return {"ok": True, **purge_health_history(payload.mode, payload.days, payload.vacuum)}
+    try:
+        result = purge_health_history(payload.mode, payload.days, payload.vacuum)
+    except DatabaseBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, **result}
+
+
+def _safe_unlink(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove temporary backup file %s", path)
+
+
+@app.post("/api/admin/database/backup")
+def download_database_backup(
+    save: bool = False,
+    _: str = Depends(require_admin),
+) -> FileResponse:
+    try:
+        path = create_database_backup(save=save)
+    except DatabaseBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (OSError, sqlite3.Error) as exc:
+        logger.exception("Database backup failed")
+        raise HTTPException(
+            status_code=500, detail="Could not create a database backup."
+        ) from exc
+    filename = path.name if save else (
+        f"dashboard-{datetime.now().strftime('%Y-%m-%d-%H%M%S')}.db.gz"
+    )
+    background = None if save else BackgroundTask(_safe_unlink, path)
+    return FileResponse(
+        path,
+        media_type="application/gzip",
+        filename=filename,
+        # The payload is already gzip; tell GZipMiddleware not to wrap it again.
+        headers={"Content-Encoding": "identity"},
+        background=background,
+    )
+
+
+@app.post("/api/admin/database/restore")
+async def restore_database_endpoint(
+    file: UploadFile | None = File(None),
+    filename: str | None = Form(None),
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    has_upload = file is not None and bool(file.filename)
+    has_filename = bool(filename and filename.strip())
+    if has_upload == has_filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either a .gz upload or a server-side backup filename.",
+        )
+    temporary: Path | None = None
+    try:
+        if has_upload:
+            original = Path(file.filename or "").name
+            if not original.lower().endswith(".gz"):
+                raise HTTPException(
+                    status_code=400, detail="Backup upload must be a .gz file."
+                )
+            handle, temp_name = tempfile.mkstemp(prefix="dashboard-upload-", suffix=".gz")
+            temporary = Path(temp_name)
+            total = 0
+            with os.fdopen(handle, "wb") as writer:
+                while True:
+                    chunk = await file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_BACKUP_UPLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413, detail="Backup upload is too large."
+                        )
+                    writer.write(chunk)
+            if total == 0:
+                raise HTTPException(status_code=400, detail="Uploaded backup is empty.")
+            gzip_path = temporary
+        else:
+            gzip_path = resolve_backup_filename(filename or "")
+        return await asyncio.to_thread(restore_database_from_gzip, gzip_path)
+    except HTTPException:
+        raise
+    except RestoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except DatabaseBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (OSError, sqlite3.Error) as exc:
+        logger.exception("Database restore failed")
+        raise HTTPException(
+            status_code=500, detail="Could not restore the database backup."
+        ) from exc
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 @app.post("/api/admin/icons")

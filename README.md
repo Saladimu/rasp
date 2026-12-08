@@ -154,6 +154,10 @@ Admin (session cookie required):
 - `POST /api/admin/healthcheck-hosts`
 - `PUT /api/admin/healthcheck-hosts`
 - `DELETE /api/admin/healthcheck-hosts?host=`
+- `GET /api/admin/health-history/stats` — DB size, health history count, stored backups
+- `POST /api/admin/health-history/purge` — `{"mode":"older_than_days","days":7,"vacuum":true}` or `{"mode":"all","vacuum":false}`
+- `POST /api/admin/database/backup?save=true` — download a consistent `dashboard-*.db.gz`; `save=true` also keeps a copy in `DATA_DIR/backups`
+- `POST /api/admin/database/restore` — multipart `file` (`.gz`) or `filename` of a stored server backup
 - `POST /api/usb/mount`
 - `POST /api/usb/unmount`
 - `POST /api/bluetooth/power`
@@ -189,7 +193,12 @@ A recovery message is sent when a previously down service comes back online. Use
 
 ## Backup and update
 
-Backup the SQLite database and uploaded icons:
+Admin > Database Maintenance can download a consistent gzip snapshot of
+`dashboard.db` (`.db.gz`) and restore one by upload or from a stored copy in
+`data/backups/`. Restores run an SQLite integrity check and create a safety
+backup before replacing the live database.
+
+You can also back up the SQLite database and uploaded icons manually:
 
 ```bash
 docker compose stop

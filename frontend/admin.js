@@ -168,6 +168,55 @@ function renderHealthHistoryStats(stats) {
   const countEl = document.getElementById("health-history-count");
   if (sizeEl) sizeEl.textContent = stats.db_size_formatted || "—";
   if (countEl) countEl.textContent = formatCount(stats.health_history_count);
+  renderBackupOptions(stats.backups);
+}
+
+function formatBackupTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString();
+}
+
+function renderBackupOptions(backups) {
+  const select = document.getElementById("db-restore-select");
+  if (!select) return;
+  const previous = select.value;
+  select.innerHTML = "";
+  if (!Array.isArray(backups) || !backups.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "No stored backups";
+    select.appendChild(option);
+    return;
+  }
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select a stored backup…";
+  select.appendChild(placeholder);
+  backups.forEach((backup) => {
+    const option = document.createElement("option");
+    option.value = backup.filename;
+    const created = formatBackupTime(backup.created_at);
+    option.textContent = `${backup.filename} (${backup.size_formatted}${created ? `, ${created}` : ""})`;
+    select.appendChild(option);
+  });
+  if (previous && backups.some((backup) => backup.filename === previous)) {
+    select.value = previous;
+  }
+}
+
+function backupFilenameFromResponse(res) {
+  const header = res.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(header);
+  if (match) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch (_err) {
+      return match[1];
+    }
+  }
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  return `dashboard-${stamp}.db.gz`;
 }
 
 async function loadHealthHistoryStats() {
@@ -1160,6 +1209,119 @@ document.getElementById("health-history-form").addEventListener("submit", async 
     );
   } catch (err) {
     setAlert("health-history-error", err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+});
+
+document.getElementById("db-backup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = document.getElementById("db-backup-btn");
+  const save = document.getElementById("db-backup-save").checked;
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Preparing backup…";
+  setAlert("db-backup-error", "");
+  setAlert("db-backup-ok", "");
+  try {
+    const headers = {};
+    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    const res = await fetch(`/api/admin/database/backup${save ? "?save=true" : ""}`, {
+      method: "POST",
+      headers,
+      credentials: "same-origin"
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || "Backup failed");
+    }
+    const blob = await res.blob();
+    const filename = backupFilenameFromResponse(res);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (save) await loadHealthHistoryStats();
+    setAlert(
+      "db-backup-ok",
+      save
+        ? `Backup downloaded and saved on the server as ${filename}.`
+        : `Backup downloaded as ${filename}.`
+    );
+  } catch (err) {
+    setAlert("db-backup-error", err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+});
+
+document.getElementById("db-restore-file").addEventListener("change", () => {
+  const fileInput = document.getElementById("db-restore-file");
+  const select = document.getElementById("db-restore-select");
+  if (fileInput.files && fileInput.files.length) select.value = "";
+});
+
+document.getElementById("db-restore-select").addEventListener("change", () => {
+  const fileInput = document.getElementById("db-restore-file");
+  const select = document.getElementById("db-restore-select");
+  if (select.value) fileInput.value = "";
+});
+
+document.getElementById("db-restore-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fileInput = document.getElementById("db-restore-file");
+  const select = document.getElementById("db-restore-select");
+  const file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+  const selected = select.value;
+  if (!file && !selected) {
+    setAlert("db-restore-ok", "");
+    setAlert("db-restore-error", "Choose a .gz file to upload or a stored server backup.");
+    return;
+  }
+  if (file && !file.name.toLowerCase().endsWith(".gz")) {
+    setAlert("db-restore-ok", "");
+    setAlert("db-restore-error", "Backup must be a .gz file.");
+    return;
+  }
+  const label = file ? file.name : selected;
+  if (!window.confirm(`Restore "${label}"?\n\nThis overwrites the current dashboard.db. A safety backup will be created first.`)) return;
+  const button = document.getElementById("db-restore-btn");
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Restoring…";
+  setAlert("db-restore-error", "");
+  setAlert("db-restore-ok", "");
+  try {
+    const body = new FormData();
+    if (file) body.append("file", file);
+    else body.append("filename", selected);
+    const headers = {};
+    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    const res = await fetch("/api/admin/database/restore", {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      body
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Restore failed");
+    renderHealthHistoryStats(data);
+    fileInput.value = "";
+    select.value = "";
+    await loadAdminLists();
+    await loadHealthHistoryStats();
+    setAlert(
+      "db-restore-ok",
+      `Restored ${label}. Database is ${data.db_size_formatted} with ${formatCount(data.health_history_count)} health records. Safety backup: ${data.safety_backup}.`
+    );
+  } catch (err) {
+    setAlert("db-restore-error", err.message);
   } finally {
     button.disabled = false;
     button.textContent = original;

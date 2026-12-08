@@ -139,6 +139,10 @@ Settings live in `backend/config.py` and are loaded from `.env`
 - `DATA_DIR/dashboard.db` is the main database; it uses WAL and foreign keys.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
+- `DATA_DIR/backups/` stores server-side `dashboard-*.db.gz` snapshots from
+  Admin > Database Maintenance. Backups use SQLite's online backup API; restore
+  validates the SQLite header and `PRAGMA integrity_check`, then keeps a
+  pre-restore safety backup before replacing the live database.
 - In Docker, `./data` is mounted at `/app/data`.
 - Back up the database and icons before upgrades:
 
