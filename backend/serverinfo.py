@@ -1874,6 +1874,39 @@ def invalidate_server_info_cache() -> None:
         _USB_CACHE["ts"] = 0.0
 
 
+def _parse_temp_c(value: str | None) -> float | None:
+    match = re.search(r"(-?\d+(?:\.\d+)?)", value or "")
+    if not match:
+        return None
+    try:
+        return round(float(match.group(1)), 1)
+    except ValueError:
+        return None
+
+
+def collect_resource_metrics() -> dict[str, Any]:
+    """Lightweight CPU/RAM/disk/temperature sample for trend history."""
+    metrics: dict[str, Any] = {
+        "cpu_pct": None,
+        "ram_pct": None,
+        "disk_pct": None,
+        "temp_c": None,
+    }
+    try:
+        import psutil
+
+        sample = _sample_cpu_percent()
+        if sample is not None:
+            metrics["cpu_pct"] = round(sample, 1)
+        metrics["ram_pct"] = round(psutil.virtual_memory().percent, 1)
+        metrics["disk_pct"] = round(psutil.disk_usage("/").percent, 1)
+    except Exception:
+        pass
+    temp, _ = read_pmic_temperature()
+    metrics["temp_c"] = _parse_temp_c(temp)
+    return metrics
+
+
 def _collect_server_info_uncached() -> dict[str, Any]:
     hostname = settings.server_hostname.strip() or socket.gethostname() or "Not Available"
     cpu = "Not Available"
@@ -1884,7 +1917,11 @@ def _collect_server_info_uncached() -> dict[str, Any]:
     swap_detail = "Not Available"
     disk = "Not Available"
     disk_detail = "Not Available"
+    cpu_pct: float | None = None
+    ram_pct: float | None = None
+    disk_pct: float | None = None
     temp, temp_detail = read_pmic_temperature()
+    temp_c = _parse_temp_c(temp)
     power, power_raw, power_detail = read_power_delivery()
     uptime = "Not Available"
     system_info = collect_system_info()
@@ -1897,6 +1934,7 @@ def _collect_server_info_uncached() -> dict[str, Any]:
         model = cpu_model_name()
         if sample is not None:
             cpu = f"{sample:.1f}%"
+            cpu_pct = round(sample, 1)
         cpu_detail = model if model != "Not Available" else "Not Available"
         if cores and cpu_detail != "Not Available":
             cpu_detail = f"{cpu_detail} · {cores} cores"
@@ -1904,6 +1942,7 @@ def _collect_server_info_uncached() -> dict[str, Any]:
             cpu_detail = f"{cores} cores"
         memory = psutil.virtual_memory()
         ram = f"{memory.percent:.1f}%"
+        ram_pct = round(memory.percent, 1)
         ram_detail = f"{format_bytes(memory.used)} / {format_bytes(memory.total)}"
         swap_stat = psutil.swap_memory()
         swap_total = swap_stat.total
@@ -1922,6 +1961,7 @@ def _collect_server_info_uncached() -> dict[str, Any]:
             swap_detail = "No swap configured"
         disk_stat = psutil.disk_usage("/")
         disk = f"{disk_stat.percent:.1f}%"
+        disk_pct = round(disk_stat.percent, 1)
         disk_detail = f"{format_bytes(disk_stat.used)} / {format_bytes(disk_stat.total)}"
         elapsed = max(int(time.time() - psutil.boot_time()), 0)
         days, rem = divmod(elapsed, 86400)
@@ -1935,14 +1975,18 @@ def _collect_server_info_uncached() -> dict[str, Any]:
         "hostname": hostname,
         "cpu": cpu,
         "cpu_detail": cpu_detail,
+        "cpu_pct": cpu_pct,
         "ram": ram,
         "ram_detail": ram_detail,
+        "ram_pct": ram_pct,
         "swap": swap,
         "swap_detail": swap_detail,
         "disk": disk,
         "disk_detail": disk_detail,
+        "disk_pct": disk_pct,
         "temp": temp,
         "temp_detail": temp_detail,
+        "temp_c": temp_c,
         "power": power,
         "power_raw": power_raw,
         "power_detail": power_detail,

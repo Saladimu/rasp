@@ -55,6 +55,7 @@ from .alerts import (
 from .command_safety import CommandNotAllowed, ensure_command_allowed
 from .health import cache_for, check_apps, close_http_client, empty_status
 from .history import delete_history, overall_uptime, summaries_for
+from .metrics import metrics_series, record_metrics
 from .models import (
     TELEGRAM_CHAT_ID_RE,
     AlertSettingsPayload,
@@ -76,7 +77,7 @@ from .models import (
     WiFiPowerPayload,
 )
 from .seed import bootstrap
-from .serverinfo import collect_server_info
+from .serverinfo import collect_resource_metrics, collect_server_info
 from .ssrf import (
     HealthCheckTargetError,
     add_extra_host,
@@ -760,6 +761,19 @@ async def lifespan(app: FastAPI):
             except asyncio.TimeoutError:
                 continue
 
+    async def metrics_loop() -> None:
+        interval = max(30, min(settings.health_interval_seconds, 60))
+        while not stop_event.is_set():
+            try:
+                sample = await asyncio.to_thread(collect_resource_metrics)
+                await asyncio.to_thread(record_metrics, sample)
+            except Exception:
+                logger.warning("System metric sampling failed", exc_info=True)
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                continue
+
     async def warm_server_info() -> None:
         try:
             await asyncio.to_thread(collect_server_info)
@@ -778,15 +792,21 @@ async def lifespan(app: FastAPI):
                 continue
 
     task = asyncio.create_task(monitor_loop())
+    metrics_task = asyncio.create_task(metrics_loop())
     warm_task = asyncio.create_task(warm_server_info())
     reminder_task = asyncio.create_task(reminder_loop())
     yield
     stop_event.set()
     task.cancel()
+    metrics_task.cancel()
     warm_task.cancel()
     reminder_task.cancel()
     try:
         await task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await metrics_task
     except asyncio.CancelledError:
         pass
     try:
@@ -913,10 +933,11 @@ async def dashboard() -> dict[str, Any]:
     ]
     if missing:
         asyncio.create_task(check_apps(missing))
-    (summary, app_statuses, site_statuses), server, tailscale = await asyncio.gather(
+    (summary, app_statuses, site_statuses), server, tailscale, metrics = await asyncio.gather(
         asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
         asyncio.to_thread(collect_server_info),
         asyncio.to_thread(get_tailscale_info),
+        asyncio.to_thread(metrics_series, 24),
     )
     return {
         "server": server,
@@ -926,6 +947,7 @@ async def dashboard() -> dict[str, Any]:
         "statuses": app_statuses,
         "website_statuses": site_statuses,
         "tailscale": tailscale,
+        "metrics": metrics,
     }
 
 
@@ -954,6 +976,11 @@ async def list_website_status(refresh: bool = False) -> dict[str, Any]:
 @app.get("/api/server-info")
 def server_info() -> dict[str, Any]:
     return collect_server_info()
+
+
+@app.get("/api/metrics/history")
+def metrics_history(hours: int = 24) -> dict[str, Any]:
+    return metrics_series(hours)
 
 
 @app.get("/api/auth/session")

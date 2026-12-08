@@ -9,6 +9,8 @@ A lightweight, self-hosted control panel for a personal home server. It provides
 - Bluetooth power toggle also sets the adapter discoverable and pairable
 - Backend health checks over HTTP, HTTPS, or TCP (avoids browser CORS limits)
 - 24h/7d uptime history, latency bars, and sparklines from stored probe results
+- 24h system-resource trend chart for CPU, RAM, disk, and temperature
+- 7-day health-check activity chart in Admin > Database Maintenance
 - Telegram or HTTPS webhook alerts after consecutive failures, with optional quiet hours
 - Installable PWA with cached CSS/JS for faster repeat visits
 - SQLite persistence for applications and the hashed admin account
@@ -124,6 +126,7 @@ Public:
 - `GET /api/websites`
 - `GET /api/websites/status`
 - `GET /api/server-info`
+- `GET /api/metrics/history?hours=24`
 - `GET /api/health`
 
 Admin (session cookie required):
@@ -175,9 +178,11 @@ CPU, RAM, swap, disk, and uptime are read from the dashboard host with `psutil`.
 
 Docker Compose runs the dashboard `privileged` with `pid: host` so `vcgencmd` can reach the Pi firmware. Rebuild after pulling: `docker compose up -d --build`.
 
+The monitor loop stores a lightweight CPU/RAM/disk/temperature sample every interval in `system_metrics`. Samples are kept for 7 days and downsample to at most 96 points for the 24h chart.
+
 ## Uptime history
 
-Each probe result is stored for 7 days. The dashboard shows a 24h sparkline, 24h uptime percent, and average latency when enough checks exist. History is not fabricated; new installs show `Uptime N/A` until checks accumulate.
+Each probe result is stored for 7 days. The dashboard shows a 24h sparkline, 24h uptime percent, and average latency when enough checks exist. Admin > Database Maintenance also shows a 7-day stacked chart of online, offline, and unknown checks. History is not fabricated; new installs show `Uptime N/A` until checks accumulate.
 
 ## Down alerts
 

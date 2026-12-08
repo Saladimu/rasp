@@ -103,6 +103,15 @@ def init_db() -> None:
                 FOREIGN KEY(app_id) REFERENCES apps(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS system_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                captured_at TEXT NOT NULL,
+                cpu_pct REAL,
+                ram_pct REAL,
+                disk_pct REAL,
+                temp_c REAL
+            );
+
             CREATE TABLE IF NOT EXISTS alert_state (
                 app_id INTEGER PRIMARY KEY,
                 consecutive_fails INTEGER NOT NULL DEFAULT 0,
@@ -146,6 +155,8 @@ def init_db() -> None:
                 ON login_attempts(ip, attempted_at);
             CREATE INDEX IF NOT EXISTS idx_health_history_app_time
                 ON health_history(app_id, checked_at);
+            CREATE INDEX IF NOT EXISTS idx_system_metrics_time
+                ON system_metrics(captured_at);
             CREATE INDEX IF NOT EXISTS idx_reminders_active_schedule
                 ON reminders(active, target_date, target_time);
             """
@@ -180,6 +191,41 @@ def format_size(size_bytes: int) -> str:
     return f"{int(size_bytes)} B"
 
 
+def health_history_timeline(days: int = 7) -> list[dict[str, Any]]:
+    days = max(1, min(int(days), 30))
+    now = datetime.now(timezone.utc)
+    start_day = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff = start_day.strftime("%Y-%m-%dT%H:%M:%SZ")
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT substr(checked_at, 1, 10) AS day,
+                   SUM(CASE WHEN status = 'online' THEN 1 ELSE 0 END) AS online,
+                   SUM(CASE WHEN status = 'offline' THEN 1 ELSE 0 END) AS offline,
+                   SUM(CASE WHEN status NOT IN ('online', 'offline') THEN 1 ELSE 0 END) AS unknown
+            FROM health_history
+            WHERE checked_at >= ?
+            GROUP BY day
+            ORDER BY day ASC
+            """,
+            (cutoff,),
+        ).fetchall()
+    by_day = {row["day"]: row for row in rows}
+    timeline = []
+    for offset in range(days):
+        key = (start_day + timedelta(days=offset)).date().isoformat()
+        row = by_day.get(key)
+        timeline.append(
+            {
+                "day": key,
+                "online": int(row["online"]) if row else 0,
+                "offline": int(row["offline"]) if row else 0,
+                "unknown": int(row["unknown"]) if row else 0,
+            }
+        )
+    return timeline
+
+
 def health_history_stats() -> dict[str, Any]:
     try:
         size = DB_PATH.stat().st_size
@@ -188,12 +234,14 @@ def health_history_stats() -> dict[str, Any]:
     try:
         with db_session() as conn:
             count = conn.execute("SELECT COUNT(*) FROM health_history").fetchone()[0]
+        timeline = health_history_timeline(7)
     except sqlite3.OperationalError as exc:
         raise DatabaseBusyError("Database is busy; try again in a moment.") from exc
     return {
         "db_size_bytes": size,
         "db_size_formatted": format_size(size),
         "health_history_count": int(count),
+        "health_history_timeline": timeline,
         "backups": list_backups(),
         "backup_dir": str(BACKUP_DIR),
     }

@@ -23,6 +23,7 @@ backend/
   auth.py           Session cookies, CSRF, login rate limiting, bcrypt hashes
   health.py         HTTP/TCP health checks and status cache
   history.py        Uptime history storage and summaries
+  metrics.py        System CPU/RAM/disk/temperature history and chart series
   alerts.py         Telegram/webhook alerts and alert settings
   ssrf.py           Health-target allowlist and private-address protections
   serverinfo.py     CPU/RAM/disk/temperature/USB host metrics
@@ -137,6 +138,9 @@ Settings live in `backend/config.py` and are loaded from `.env`
 ## Persistence and operations
 
 - `DATA_DIR/dashboard.db` is the main database; it uses WAL and foreign keys.
+- `health_history` keeps probe results for 7 days. `system_metrics` keeps
+  CPU/RAM/disk/temperature samples for 7 days; the monitor loop records one
+  sample per interval and the dashboard chart downsamples to 96 points.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
 - `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from

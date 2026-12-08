@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=43">
+  <link rel="stylesheet" href="/static/style.css?v=45">
 </head>
 <body>
   <div class="shell">
@@ -342,6 +342,20 @@
                 <strong id="health-history-count">—</strong>
               </div>
             </div>
+            <div class="chart-panel admin-chart" id="health-chart-panel">
+              <div class="chart-head">
+                <div class="chart-legend">
+                  <span class="legend-item"><i class="legend-dot online"></i>Online <strong id="hh-online">—</strong></span>
+                  <span class="legend-item"><i class="legend-dot offline"></i>Offline <strong id="hh-offline">—</strong></span>
+                  <span class="legend-item"><i class="legend-dot unknown"></i>Unknown <strong id="hh-unknown">—</strong></span>
+                </div>
+                <span class="chart-window">Last 7 days</span>
+              </div>
+              <div class="chart-canvas" id="health-chart-wrap">
+                <svg id="health-chart" role="img" aria-label="Health check results over the last 7 days"></svg>
+              </div>
+              <p class="chart-empty" id="health-chart-empty">No health checks recorded yet.</p>
+            </div>
             <form class="form alert-form" id="health-history-form">
               <div class="alert" id="health-history-error"></div>
               <div class="alert success" id="health-history-ok"></div>
@@ -488,6 +502,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=22"></script>
+  <script src="/static/admin.js?v=24"></script>
 </body>
 </html>

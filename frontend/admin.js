@@ -4,6 +4,8 @@ let lastWebsites = [];
 let lastRunCommands = [];
 let lastReminders = [];
 let lastTelegramRecipients = [];
+let lastHealthTimeline = null;
+let healthResizeBound = false;
 
 function show(el, on) {
   el.classList.toggle("hidden", !on);
@@ -162,6 +164,117 @@ function formatCount(value) {
   return (Number(value) || 0).toLocaleString();
 }
 
+function chartSvgNode(name, attrs = {}, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function niceStep(value) {
+  const safe = Math.max(Number(value) || 0, 1);
+  const power = Math.pow(10, Math.floor(Math.log10(safe)));
+  const fraction = safe / power;
+  let nice = 10;
+  if (fraction <= 1) nice = 1;
+  else if (fraction <= 2) nice = 2;
+  else if (fraction <= 5) nice = 5;
+  return Math.max(1, nice * power);
+}
+
+function renderHealthChart(timeline) {
+  const svg = document.getElementById("health-chart");
+  const wrap = document.getElementById("health-chart-wrap");
+  const empty = document.getElementById("health-chart-empty");
+  if (!svg || !wrap || !empty) return;
+  lastHealthTimeline = timeline;
+  if (!healthResizeBound) {
+    healthResizeBound = true;
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => renderHealthChart(lastHealthTimeline), 120);
+    });
+  }
+  const days = Array.isArray(timeline) ? timeline : [];
+  const totals = days.reduce((acc, day) => {
+    acc.online += Number(day.online) || 0;
+    acc.offline += Number(day.offline) || 0;
+    acc.unknown += Number(day.unknown) || 0;
+    return acc;
+  }, { online: 0, offline: 0, unknown: 0 });
+  ["online", "offline", "unknown"].forEach((key) => {
+    const target = document.getElementById(`hh-${key}`);
+    if (target) target.textContent = formatCount(totals[key]);
+  });
+  svg.innerHTML = "";
+  const maxTotal = days.reduce(
+    (max, day) => Math.max(max, (Number(day.online) || 0) + (Number(day.offline) || 0) + (Number(day.unknown) || 0)),
+    0
+  );
+  if (!days.length || maxTotal === 0) {
+    empty.hidden = false;
+    svg.setAttribute("viewBox", "0 0 720 190");
+    svg.setAttribute("height", "190");
+    return;
+  }
+  empty.hidden = true;
+  const width = Math.max(280, wrap.clientWidth || 720);
+  const height = width < 480 ? 170 : 200;
+  const margin = { top: 12, right: 12, bottom: 26, left: 38 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("height", String(height));
+  const step = niceStep(maxTotal / 4);
+  const top = step * Math.max(1, Math.ceil(maxTotal / step));
+  const yScale = (value) => margin.top + (1 - value / top) * plotHeight;
+  const slot = plotWidth / days.length;
+  const barWidth = Math.min(46, slot * 0.62);
+
+  const group = chartSvgNode("g");
+  for (let value = 0; value <= top; value += step) {
+    const y = yScale(value);
+    group.appendChild(chartSvgNode("line", {
+      x1: margin.left, y1: y, x2: margin.left + plotWidth, y2: y, class: "chart-grid",
+    }));
+    group.appendChild(chartSvgNode("text", {
+      x: margin.left - 8, y: y + 4, class: "chart-axis", "text-anchor": "end",
+    }, formatCount(value)));
+  }
+  days.forEach((day, index) => {
+    const x = margin.left + slot * index + (slot - barWidth) / 2;
+    let cursor = yScale(0);
+    [["online", "online"], ["offline", "offline"], ["unknown", "unknown"]].forEach(([key, cls]) => {
+      const count = Number(day[key]) || 0;
+      if (!count) return;
+      const barHeight = (count / top) * plotHeight;
+      const rect = chartSvgNode("rect", {
+        x: x.toFixed(1),
+        y: (cursor - barHeight).toFixed(1),
+        width: barWidth.toFixed(1),
+        height: barHeight.toFixed(1),
+        rx: 2,
+        class: `health-bar ${cls}`,
+      });
+      rect.appendChild(chartSvgNode("title", {}, `${day.day}: ${formatCount(count)} ${key}`));
+      group.appendChild(rect);
+      cursor -= barHeight;
+    });
+    const date = new Date(`${day.day}T00:00:00`);
+    const label = Number.isNaN(date.getTime())
+      ? day.day.slice(5)
+      : date.toLocaleDateString([], { weekday: "short" });
+    group.appendChild(chartSvgNode("text", {
+      x: margin.left + slot * index + slot / 2,
+      y: height - 6,
+      class: "chart-axis",
+      "text-anchor": "middle",
+    }, label));
+  });
+  svg.appendChild(group);
+}
+
 function renderHealthHistoryStats(stats) {
   if (!stats) return;
   const sizeEl = document.getElementById("db-size");
@@ -170,6 +283,7 @@ function renderHealthHistoryStats(stats) {
   if (sizeEl) sizeEl.textContent = stats.db_size_formatted || "—";
   if (countEl) countEl.textContent = formatCount(stats.health_history_count);
   if (pathEl) pathEl.textContent = stats.backup_dir || "—";
+  renderHealthChart(stats.health_history_timeline);
   renderBackupOptions(stats.backups);
 }
 
