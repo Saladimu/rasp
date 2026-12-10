@@ -171,7 +171,9 @@ docker compose start
   throttle flags. When the board exposes it, `vcgencmd pmic_read_adc` supplies
   the 5V input rail (`EXT5V_V`); the card flags below 4.75 V as low and above
   5.25 V as high. Older Pis without that ADC still show firmware under-voltage
-  alerts.
+  alerts. The first warning of the current episode is stored in the `settings`
+  table under `power_last_warning` (episode state in `power_warning_active`) and
+  shown as a simple date/time next to the status.
 - This memory was written after exploring the repository at a high level;
   it may not cover every module or deployment detail.
 - No automated tests, lint, or typecheck are configured. If those are added,

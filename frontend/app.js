@@ -103,6 +103,18 @@ function powerTone(status, voltageState) {
   return "unknown";
 }
 
+const STAMP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatStamp(iso) {
+  if (!iso) return "";
+  const date = new Date(/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${day} ${STAMP_MONTHS[date.getMonth()]} ${hours}:${minutes}`;
+}
+
 function applyPowerDelivery(info) {
   const status = info.power || "Not Available";
   const voltageState = info.power_voltage_state || "unknown";
@@ -110,15 +122,18 @@ function applyPowerDelivery(info) {
   const raw = info.power_raw || "";
   const detail = info.power_detail || "";
   const alert = info.power_alert || "";
+  const warningStamp = formatStamp(info.power_last_warning || "");
   const card = document.getElementById("stat-power-card");
   const detailEl = document.getElementById("stat-power-detail");
   const alertEl = document.getElementById("stat-power-alert");
   setText("stat-power", status);
   if (detailEl) {
     if (status === "Not Available") {
-      detailEl.textContent = detail || "";
+      detailEl.textContent = [detail, warningStamp ? `last warning ${warningStamp}` : ""].filter(Boolean).join(" · ");
     } else {
-      detailEl.textContent = [voltage, raw, detail].filter(Boolean).join(" · ");
+      detailEl.textContent = [voltage, raw, detail, warningStamp ? `last warning ${warningStamp}` : ""]
+        .filter(Boolean)
+        .join(" · ");
     }
   }
   if (alertEl) {

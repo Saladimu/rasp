@@ -626,13 +626,58 @@ def _power_report(value: int | None, history: list[int], voltage: float | None) 
     }
 
 
+_POWER_WARNING_KEY = "power_last_warning"
+_POWER_WARNING_STATE_KEY = "power_warning_active"
+_POWER_WARNING_STATUSES = {
+    "Low Voltage",
+    "High Voltage",
+    "Power Issue",
+    "Past Undervoltage",
+    "Past Throttle",
+}
+
+
+def _power_warning_state() -> tuple[str, bool]:
+    from .database import db_session
+
+    try:
+        with db_session() as conn:
+            rows = conn.execute(
+                "SELECT key, value FROM settings WHERE key IN (?, ?)",
+                (_POWER_WARNING_KEY, _POWER_WARNING_STATE_KEY),
+            ).fetchall()
+    except Exception:
+        return "", False
+    stored = {row["key"]: row["value"] for row in rows}
+    return stored.get(_POWER_WARNING_KEY) or "", stored.get(_POWER_WARNING_STATE_KEY) == "1"
+
+
+def _update_power_warning(status: str) -> str:
+    """Keep the first-seen time of the current power-warning episode."""
+    stamp, active = _power_warning_state()
+    warning = status in _POWER_WARNING_STATUSES
+    if warning == active:
+        return stamp
+    try:
+        if warning:
+            stamp = _record_activity(_POWER_WARNING_KEY)
+            _store_setting(_POWER_WARNING_STATE_KEY, "1")
+        else:
+            _store_setting(_POWER_WARNING_STATE_KEY, "0")
+    except Exception:
+        return stamp
+    return stamp
+
+
 def read_power_delivery() -> dict[str, Any]:
     value = _first_vcgencmd(["get_throttled"], _parse_vcgencmd_throttled)
     voltage = read_power_voltage()
     if value is None:
-        return _power_report(None, [], voltage)
-    history = _record_throttle(value)
-    return _power_report(value, history, voltage)
+        report = _power_report(None, [], voltage)
+    else:
+        report = _power_report(value, _record_throttle(value), voltage)
+    report["last_warning"] = _update_power_warning(report["status"])
+    return report
 
 
 def _read_meminfo_swap(path: str) -> tuple[int, int] | None:
@@ -1815,16 +1860,20 @@ _BLUETOOTH_ACTIVITY_KEY = "bluetooth_last_activity"
 _WIFI_ACTIVITY_KEY = "wifi_last_activity"
 
 
-def _record_activity(key: str) -> str:
+def _store_setting(key: str, value: str) -> None:
     from .database import db_session
 
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with db_session() as conn:
         conn.execute(
             "INSERT INTO settings(key, value) VALUES(?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, stamp),
+            (key, value),
         )
+
+
+def _record_activity(key: str) -> str:
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _store_setting(key, stamp)
     return stamp
 
 
@@ -2114,6 +2163,7 @@ def _collect_server_info_uncached() -> dict[str, Any]:
         "power_voltage_v": power["voltage_v"],
         "power_voltage_state": power["voltage_state"],
         "power_alert": power["alert"],
+        "power_last_warning": power["last_warning"],
         "uptime": uptime,
         "device_model": system_info["device_model"],
         "os_pretty_name": system_info["os_pretty_name"],
