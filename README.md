@@ -10,6 +10,7 @@ A lightweight, self-hosted control panel for a personal home server. It provides
 - Backend health checks over HTTP, HTTPS, or TCP (avoids browser CORS limits)
 - 24h/7d uptime history, latency bars, and sparklines from stored probe results
 - 24h trend sparklines on the CPU, RAM, swap, disk, and temperature cards
+- Power Delivery card with a visible warning sign when the 5V input voltage is low or high, plus Raspberry Pi under-voltage/throttle flags
 - 7-day health-check activity chart in Admin > Database Maintenance
 - Telegram or HTTPS webhook alerts after consecutive failures, with optional quiet hours
 - Installable PWA with cached CSS/JS for faster repeat visits

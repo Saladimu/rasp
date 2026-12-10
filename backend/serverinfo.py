@@ -101,6 +101,8 @@ _ACTIVE_SOFT_TEMP = 1 << 3
 _ACTIVE_MASK = 0xF
 _HISTORICAL_UNDERVOLTAGE = 1 << 16
 _POWER_ADVICE = "Use a dedicated 5V/3A adapter and a short, thick USB cable"
+_POWER_VOLTAGE_LOW = 4.75
+_POWER_VOLTAGE_HIGH = 5.25
 
 _THROTTLE_FLAGS = (
     (_ACTIVE_UNDERVOLTAGE, "under-voltage"),
@@ -496,36 +498,141 @@ def _record_throttle(value: int) -> list[int]:
     return list(_THROTTLE_HISTORY)
 
 
-def _power_status(value: int, history: list[int]) -> tuple[str, str, str]:
-    raw = f"throttled={_throttle_hex(value)}"
-    if value == 0:
+def _parse_pmic_adc_voltage(output: str, rail: str = "EXT5V_V") -> float | None:
+    pattern = rf"^\s*{re.escape(rail)}\s+volt\(\d+\)\s*=\s*(-?\d+(?:\.\d+)?)\s*V"
+    match = re.search(pattern, output or "", re.IGNORECASE | re.MULTILINE)
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
+
+
+def _hwmon_input_voltage() -> float | None:
+    base = "/sys/class/hwmon"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    candidates: list[float] = []
+    for name in names:
+        directory = os.path.join(base, name)
+        try:
+            files = os.listdir(directory)
+        except OSError:
+            continue
+        for filename in files:
+            if not re.fullmatch(r"in\d+_input", filename):
+                continue
+            try:
+                with open(os.path.join(directory, filename), encoding="utf-8") as handle:
+                    millivolts = int(handle.read().strip())
+            except (OSError, ValueError):
+                continue
+            volts = millivolts / 1000.0
+            if 4.0 <= volts <= 6.0:
+                candidates.append(volts)
+    return max(candidates) if candidates else None
+
+
+def read_power_voltage() -> float | None:
+    for args in (["pmic_read_adc", "EXT5V_V"], ["pmic_read_adc"]):
+        value = _first_vcgencmd(args, _parse_pmic_adc_voltage)
+        # A 0 V reading usually means the rail is not populated, not a live 5V input.
+        if value is not None and 3.0 <= value <= 6.0:
+            return value
+    return _hwmon_input_voltage()
+
+
+def _voltage_state(value: float | None) -> str:
+    if value is None:
+        return "unknown"
+    if value < _POWER_VOLTAGE_LOW:
+        return "low"
+    if value > _POWER_VOLTAGE_HIGH:
+        return "high"
+    return "normal"
+
+
+def _voltage_alert(value: float | None) -> tuple[str, str]:
+    state = _voltage_state(value)
+    if state == "low":
+        return state, f"Low voltage: {value:.2f} V"
+    if state == "high":
+        return state, f"High voltage: {value:.2f} V"
+    return state, ""
+
+
+def _power_report(value: int | None, history: list[int], voltage: float | None) -> dict[str, Any]:
+    voltage_state, voltage_alert = _voltage_alert(voltage)
+    voltage_text = f"{voltage:.2f} V" if voltage is not None else "Not Available"
+    raw = f"throttled={_throttle_hex(value)}" if value is not None else ""
+
+    voltage_detail = ""
+    if voltage_state == "low":
+        voltage_detail = (
+            f"Input voltage {voltage:.2f} V is below {_POWER_VOLTAGE_LOW:.2f} V. "
+            f"{_POWER_ADVICE}"
+        )
+    elif voltage_state == "high":
+        voltage_detail = (
+            f"Input voltage {voltage:.2f} V is above {_POWER_VOLTAGE_HIGH:.2f} V. "
+            "Check the power adapter and USB cable before it damages the board."
+        )
+
+    if value is None:
+        status = "Not Available"
+        detail = "vcgencmd get_throttled is unavailable"
+        if voltage_state in ("low", "high"):
+            status = "Low Voltage" if voltage_state == "low" else "High Voltage"
+            detail = voltage_detail
+        alert = voltage_alert
+    elif voltage_state in ("low", "high"):
+        status = "Low Voltage" if voltage_state == "low" else "High Voltage"
+        detail = voltage_detail
+        alert = voltage_alert
+    elif value == 0:
+        status = "Clean Power Delivery"
         detail = "Active and historical throttle flags are cleared across consecutive checks"
         if len(history) <= 1:
             detail = "Active and historical throttle flags are clear"
-        return "Clean Power Delivery", raw, detail
-    if value & _ACTIVE_MASK:
+        alert = ""
+    elif value & _ACTIVE_MASK:
         labels = _flag_labels(value & _ACTIVE_MASK)
         detail = ", ".join(labels) if labels else "Power bottleneck is active"
         if value & (_ACTIVE_UNDERVOLTAGE | _ACTIVE_THROTTLED):
             detail = f"{detail}. {_POWER_ADVICE}"
-        return "Power Issue", raw, detail
-    if value & _HISTORICAL_UNDERVOLTAGE:
-        return (
-            "Past Undervoltage",
-            raw,
-            f"Active flags cleared; historical under-voltage remains until reboot. {_POWER_ADVICE}",
-        )
-    labels = _flag_labels(value)
-    detail = ", ".join(labels) if labels else "Historical throttle flags remain until reboot"
-    return "Past Throttle", raw, detail
+        status = "Power Issue"
+        alert = "Low voltage detected by firmware" if value & _ACTIVE_UNDERVOLTAGE else ""
+    elif value & _HISTORICAL_UNDERVOLTAGE:
+        status = "Past Undervoltage"
+        detail = f"Active flags cleared; historical under-voltage remains until reboot. {_POWER_ADVICE}"
+        alert = "Low voltage occurred earlier"
+    else:
+        labels = _flag_labels(value)
+        detail = ", ".join(labels) if labels else "Historical throttle flags remain until reboot"
+        status = "Past Throttle"
+        alert = ""
+
+    return {
+        "status": status,
+        "raw": raw,
+        "detail": detail,
+        "voltage": voltage_text,
+        "voltage_v": round(voltage, 2) if voltage is not None else None,
+        "voltage_state": voltage_state,
+        "alert": alert,
+    }
 
 
-def read_power_delivery() -> tuple[str, str, str]:
+def read_power_delivery() -> dict[str, Any]:
     value = _first_vcgencmd(["get_throttled"], _parse_vcgencmd_throttled)
+    voltage = read_power_voltage()
     if value is None:
-        return "Not Available", "", "vcgencmd get_throttled is unavailable"
+        return _power_report(None, [], voltage)
     history = _record_throttle(value)
-    return _power_status(value, history)
+    return _power_report(value, history, voltage)
 
 
 def _read_meminfo_swap(path: str) -> tuple[int, int] | None:
@@ -1942,7 +2049,7 @@ def _collect_server_info_uncached() -> dict[str, Any]:
     disk_pct: float | None = None
     temp, temp_detail = read_pmic_temperature()
     temp_c = _parse_temp_c(temp)
-    power, power_raw, power_detail = read_power_delivery()
+    power = read_power_delivery()
     uptime = "Not Available"
     system_info = collect_system_info()
 
@@ -2000,9 +2107,13 @@ def _collect_server_info_uncached() -> dict[str, Any]:
         "temp": temp,
         "temp_detail": temp_detail,
         "temp_c": temp_c,
-        "power": power,
-        "power_raw": power_raw,
-        "power_detail": power_detail,
+        "power": power["status"],
+        "power_raw": power["raw"],
+        "power_detail": power["detail"],
+        "power_voltage": power["voltage"],
+        "power_voltage_v": power["voltage_v"],
+        "power_voltage_state": power["voltage_state"],
+        "power_alert": power["alert"],
         "uptime": uptime,
         "device_model": system_info["device_model"],
         "os_pretty_name": system_info["os_pretty_name"],

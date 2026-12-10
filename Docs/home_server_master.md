@@ -321,7 +321,7 @@ Instead of running heavy web LLM interfaces (such as AnythingLLM with local mode
 ### Key Capabilities
 - **AI Chat Bridge:** Forwards Telegram prompts to `http://localhost:3001/v1/chat/completions` using Bearer token authentication.
 - **HTTP Health Server (`Port 8083`):** Runs a lightweight background daemon thread (`start_health_server`) so the Home Server Dashboard (`:8000`) can verify the bot is online.
-- **Hardware Telemetry (`/temp`):** Reports CPU temperature (`vcgencmd measure_temp`) and undervoltage/throttling flags (`vcgencmd get_throttled`).
+- **Hardware Telemetry (`/temp`):** Reports CPU temperature (`vcgencmd measure_temp`) and undervoltage/throttling flags (`vcgencmd get_throttled`). The dashboard Power Delivery card also shows a warning sign when the 5V input voltage is low or high (measured through `vcgencmd pmic_read_adc` on boards that expose it).
 
 ### Service Management Commands
 ```bash

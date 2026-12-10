@@ -95,29 +95,42 @@ function renderClock() {
   setText("clock", now.toLocaleString());
 }
 
-function powerTone(status) {
+function powerTone(status, voltageState) {
+  if (voltageState === "low" || voltageState === "high") return "offline";
+  if (status === "Low Voltage" || status === "High Voltage" || status === "Power Issue") return "offline";
   if (status === "Clean Power Delivery") return "online";
-  if (status === "Power Issue") return "offline";
   if (status === "Past Undervoltage" || status === "Past Throttle") return "warn";
   return "unknown";
 }
 
 function applyPowerDelivery(info) {
   const status = info.power || "Not Available";
+  const voltageState = info.power_voltage_state || "unknown";
+  const voltage = info.power_voltage && info.power_voltage !== "Not Available" ? info.power_voltage : "";
   const raw = info.power_raw || "";
   const detail = info.power_detail || "";
+  const alert = info.power_alert || "";
   const card = document.getElementById("stat-power-card");
   const detailEl = document.getElementById("stat-power-detail");
+  const alertEl = document.getElementById("stat-power-alert");
   setText("stat-power", status);
   if (detailEl) {
     if (status === "Not Available") {
       detailEl.textContent = detail || "";
     } else {
-      detailEl.textContent = [raw, detail].filter(Boolean).join(" · ");
+      detailEl.textContent = [voltage, raw, detail].filter(Boolean).join(" · ");
     }
   }
+  if (alertEl) {
+    const critical = voltageState === "low" || voltageState === "high" || status === "Power Issue";
+    const message = alert ? `⚠ ${alert}` : "";
+    const nextClass = alert ? `stat-alert ${critical ? "critical" : "warn"}` : "stat-alert";
+    if (alertEl.textContent !== message) alertEl.textContent = message;
+    if (alertEl.className !== nextClass) alertEl.className = nextClass;
+    alertEl.hidden = !alert;
+  }
   if (card) {
-    card.className = `stat power-${powerTone(status)}`;
+    card.className = `stat power-${powerTone(status, voltageState)}`;
   }
 }
 

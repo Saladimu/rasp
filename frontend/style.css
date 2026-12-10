@@ -557,6 +557,35 @@ input[type="file"]::file-selector-button {
   word-break: break-word;
 }
 
+.stat-alert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.stat-alert[hidden] {
+  display: none;
+}
+
+.stat-alert.warn {
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-color: var(--warning-line);
+}
+
+.stat-alert.critical {
+  color: var(--offline);
+  background: linear-gradient(160deg, rgba(248, 113, 113, 0.18), rgba(239, 68, 68, 0.08));
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
 .stat-spark {
   height: 40px;
   margin-top: 10px;

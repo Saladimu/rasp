@@ -167,6 +167,11 @@ docker compose start
 
 ## Notes / limitations
 
+- The Power Delivery card reads `vcgencmd get_throttled` for under-voltage and
+  throttle flags. When the board exposes it, `vcgencmd pmic_read_adc` supplies
+  the 5V input rail (`EXT5V_V`); the card flags below 4.75 V as low and above
+  5.25 V as high. Older Pis without that ADC still show firmware under-voltage
+  alerts.
 - This memory was written after exploring the repository at a high level;
   it may not cover every module or deployment detail.
 - No automated tests, lint, or typecheck are configured. If those are added,

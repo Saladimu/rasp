@@ -16,6 +16,8 @@ Full infrastructure notes, deployment steps, and operational guides for the Rasp
 
 * 24h/7d uptime history, latency bars, and sparklines from stored probe results
 
+* Power Delivery card with a visible warning sign when the 5V input voltage is low or high, plus Raspberry Pi under-voltage/throttle flags
+
 * Telegram or HTTPS webhook alerts after consecutive failures, with optional quiet hours
 
 * Installable PWA with cached CSS/JS for faster repeat visits
