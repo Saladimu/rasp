@@ -1,23 +1,43 @@
 import gzip
+import io
 import os
 import re
 import shutil
 import sqlite3
+import tarfile
 import tempfile
 import threading
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
+from urllib.parse import quote
 
-from .config import BACKUP_DIR, DB_PATH
+from .config import BACKUP_DIR, DATA_DIR, DB_PATH
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 BACKUP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.db\.gz$")
+ANALYSIS_NAME_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.(?:db\.gz|sql\.gz|tar\.gz|db|sql)$",
+    re.IGNORECASE,
+)
+ANALYSIS_SUFFIXES = (".db.gz", ".sql.gz", ".tar.gz", ".db", ".sql")
 REQUIRED_TABLES = {"admin_users", "apps", "health_history"}
 MAX_BACKUP_UPLOAD_BYTES = 256 * 1024 * 1024
 MAX_RESTORE_DB_BYTES = 2 * 1024 * 1024 * 1024
+MAX_ANALYSIS_EXPANDED_BYTES = 512 * 1024 * 1024
+MAX_ANALYSIS_TAR_MEMBERS = 200
+MAX_ANALYSIS_NESTED_FILES = 5
+MAX_ANALYSIS_SQL_SCAN_BYTES = 256 * 1024 * 1024
 COPY_CHUNK_BYTES = 1024 * 1024
+INSERT_RE = re.compile(
+    r"INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"`\[]?([A-Za-z0-9_]+)", re.IGNORECASE
+)
+CREATE_TABLE_RE = re.compile(
+    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?([A-Za-z0-9_]+)",
+    re.IGNORECASE,
+)
 
 _maintenance_lock = threading.RLock()
 
@@ -28,6 +48,10 @@ class DatabaseBusyError(RuntimeError):
 
 class RestoreError(ValueError):
     """Raised when an uploaded or stored backup cannot be restored safely."""
+
+
+class BackupAnalysisError(ValueError):
+    """Raised when a backup cannot be inspected read-only."""
 
 
 def get_connection() -> sqlite3.Connection:
@@ -249,6 +273,7 @@ def health_history_stats() -> dict[str, Any]:
         "health_history_count": int(count),
         "health_history_timeline": timeline,
         "backups": list_backups(),
+        "analyze_backups": list_analyzable_backups(),
         "backup_dir": str(BACKUP_DIR),
     }
 
@@ -372,6 +397,432 @@ def resolve_backup_filename(filename: str) -> Path:
     if size > MAX_BACKUP_UPLOAD_BYTES:
         raise RestoreError("Backup is too large.")
     return path
+
+
+def _analysis_kind(name: str) -> str | None:
+    lower = str(name or "").lower()
+    if lower.endswith(".tar.gz"):
+        return "tar"
+    if lower.endswith(".db.gz") or lower.endswith(".db"):
+        return "sqlite"
+    if lower.endswith(".sql.gz") or lower.endswith(".sql"):
+        return "sql"
+    return None
+
+
+def _display_text(value: Any) -> str:
+    # tarfile decodes non-UTF-8 member names with surrogate escapes, which JSON
+    # cannot encode; replace them so the response stays serializable.
+    return str(value).encode("utf-8", "replace").decode("utf-8")
+
+
+def _is_analyzable_name(name: str) -> bool:
+    return bool(ANALYSIS_NAME_RE.match(str(name or "")))
+
+
+def _analysis_directories() -> list[Path]:
+    directories: list[Path] = []
+    candidates = (
+        BACKUP_DIR,
+        DATA_DIR / "backups",
+        Path("/backups"),
+        Path("/home/pi/backups"),
+    )
+    for candidate in candidates:
+        try:
+            resolved = candidate.expanduser().resolve()
+        except OSError:
+            continue
+        if resolved not in directories and resolved.is_dir():
+            directories.append(resolved)
+    return directories
+
+
+def _analysis_directory(directory: str | None) -> Path:
+    if not directory or not str(directory).strip():
+        return BACKUP_DIR.resolve()
+    try:
+        requested = Path(str(directory)).expanduser().resolve()
+    except OSError as exc:
+        raise BackupAnalysisError("Invalid backup directory.") from exc
+    if requested not in _analysis_directories():
+        raise BackupAnalysisError("Backup directory is not allowed.")
+    return requested
+
+
+def list_analyzable_backups(limit: int = 100) -> list[dict[str, Any]]:
+    entries: list[tuple[float, Path]] = []
+    seen: set[Path] = set()
+    live_database = DB_PATH.resolve()
+    for directory in _analysis_directories():
+        try:
+            children = list(directory.iterdir())
+        except OSError:
+            continue
+        for path in children:
+            try:
+                if not path.is_file() or path.name.startswith("."):
+                    continue
+                resolved = path.resolve()
+                if resolved in seen or not _is_analyzable_name(path.name):
+                    continue
+                if resolved == live_database:
+                    continue
+                info = path.stat()
+            except OSError:
+                continue
+            seen.add(resolved)
+            entries.append((info.st_mtime, path))
+    entries.sort(key=lambda item: item[0], reverse=True)
+    backups: list[dict[str, Any]] = []
+    for mtime, path in entries[:limit]:
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        backups.append(
+            {
+                "filename": path.name,
+                "directory": str(path.parent),
+                "size_bytes": int(info.st_size),
+                "size_formatted": format_size(info.st_size),
+                "kind": _analysis_kind(path.name),
+                "created_at": datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat(),
+            }
+        )
+    return backups
+
+
+def resolve_analysis_filename(filename: str, directory: str | None = None) -> Path:
+    name = str(filename or "")
+    if not name or Path(name).name != name or not _is_analyzable_name(name):
+        raise BackupAnalysisError("Invalid backup filename.")
+    base = _analysis_directory(directory)
+    path = base / name
+    if not path.is_file():
+        raise BackupAnalysisError("Backup not found.")
+    try:
+        if path.resolve() == DB_PATH.resolve():
+            raise BackupAnalysisError("Choose a backup copy, not the live dashboard.db.")
+        size = path.stat().st_size
+    except OSError as exc:
+        raise BackupAnalysisError("Backup could not be read.") from exc
+    if size > MAX_BACKUP_UPLOAD_BYTES:
+        raise BackupAnalysisError("Backup is too large to analyze.")
+    if size == 0:
+        raise BackupAnalysisError("Backup file is empty.")
+    return path
+
+
+def _decompress_gzip_for_analysis(source: Path, destination: Path) -> None:
+    total = 0
+    try:
+        with gzip.open(source, "rb") as reader, destination.open("wb") as writer:
+            while True:
+                chunk = reader.read(COPY_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ANALYSIS_EXPANDED_BYTES:
+                    raise BackupAnalysisError(
+                        "Backup expands beyond the analysis size limit."
+                    )
+                writer.write(chunk)
+    except (gzip.BadGzipFile, EOFError, OSError) as exc:
+        raise BackupAnalysisError("File is not a valid gzip archive.") from exc
+    if total == 0:
+        raise BackupAnalysisError("Backup archive is empty.")
+
+
+def _health_history_summary(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    tables = {
+        str(row[0])
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "health_history" not in tables:
+        return None
+    columns = {str(row[1]) for row in conn.execute('PRAGMA table_info("health_history")')}
+    summary: dict[str, Any] = {}
+    try:
+        summary["rows"] = int(
+            conn.execute('SELECT COUNT(*) FROM "health_history"').fetchone()[0]
+        )
+    except sqlite3.Error:
+        return None
+    if "checked_at" in columns:
+        try:
+            row = conn.execute(
+                'SELECT MIN(checked_at), MAX(checked_at) FROM "health_history"'
+            ).fetchone()
+            summary["first_checked_at"] = row[0] if row else None
+            summary["last_checked_at"] = row[1] if row else None
+        except sqlite3.Error:
+            pass
+    if "status" in columns:
+        try:
+            summary["status_counts"] = {
+                str(row[0]): int(row[1])
+                for row in conn.execute(
+                    'SELECT status, COUNT(*) FROM "health_history" '
+                    "GROUP BY status ORDER BY status"
+                )
+            }
+        except sqlite3.Error:
+            pass
+    if "latency_ms" in columns:
+        try:
+            row = conn.execute(
+                "SELECT AVG(latency_ms), MIN(latency_ms), MAX(latency_ms) "
+                'FROM "health_history" WHERE latency_ms IS NOT NULL'
+            ).fetchone()
+            summary["latency_ms"] = {
+                "average": round(float(row[0]), 2) if row and row[0] is not None else None,
+                "min": int(row[1]) if row and row[1] is not None else None,
+                "max": int(row[2]) if row and row[2] is not None else None,
+            }
+        except (sqlite3.Error, TypeError, ValueError):
+            pass
+    return summary
+
+
+def _analyze_sqlite_file(path: Path) -> dict[str, Any]:
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            header = handle.read(len(SQLITE_HEADER))
+    except OSError as exc:
+        raise BackupAnalysisError("Backup database could not be read.") from exc
+    if header != SQLITE_HEADER:
+        raise BackupAnalysisError("File does not contain a SQLite database.")
+    conn: sqlite3.Connection | None = None
+    health: dict[str, Any] | None = None
+    try:
+        conn = sqlite3.connect(
+            f"file:{quote(str(path))}?mode=ro", uri=True, timeout=10
+        )
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+        result = conn.execute("PRAGMA integrity_check").fetchone()
+        integrity = str(result[0]) if result else "failed"
+        if integrity.lower() != "ok":
+            integrity = f"failed: {integrity}"
+        names = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+        ]
+        tables: list[dict[str, Any]] = []
+        for name in names:
+            quoted = name.replace('"', '""')
+            try:
+                count: int | None = int(
+                    conn.execute(f'SELECT COUNT(*) FROM "{quoted}"').fetchone()[0]
+                )
+            except sqlite3.Error:
+                count = None
+            tables.append({"name": name, "rows": count})
+        health = _health_history_summary(conn)
+    except sqlite3.Error as exc:
+        raise BackupAnalysisError("Backup is not a readable SQLite database.") from exc
+    finally:
+        if conn is not None:
+            conn.close()
+    return {
+        "kind": "sqlite",
+        "db_size_bytes": int(size),
+        "db_size_formatted": format_size(int(size)),
+        "integrity": integrity,
+        "table_count": len(tables),
+        "tables": tables,
+        "health_history": health,
+        "is_dashboard_database": REQUIRED_TABLES.issubset(set(names)),
+    }
+
+
+def _analyze_sqlite(source: Path, tempdir: Path, *, compressed: bool) -> dict[str, Any]:
+    if not compressed:
+        return _analyze_sqlite_file(source)
+    staged = tempdir / f"nested-{uuid.uuid4().hex}.db"
+    try:
+        _decompress_gzip_for_analysis(source, staged)
+        return _analyze_sqlite_file(staged)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _summarize_sql_stream(stream: Any) -> dict[str, Any]:
+    statements = 0
+    inserts = 0
+    insert_tables: dict[str, int] = {}
+    created_tables: list[str] = []
+    bytes_scanned = 0
+    truncated = False
+    for line in stream:
+        bytes_scanned += len(line)
+        if bytes_scanned > MAX_ANALYSIS_SQL_SCAN_BYTES:
+            truncated = True
+            break
+        statements += line.count(";")
+        for name in INSERT_RE.findall(line):
+            inserts += 1
+            insert_tables[name] = insert_tables.get(name, 0) + 1
+        for name in CREATE_TABLE_RE.findall(line):
+            if name not in created_tables:
+                created_tables.append(name)
+    if bytes_scanned == 0:
+        raise BackupAnalysisError("SQL backup is empty.")
+    return {
+        "statements": statements,
+        "inserts": inserts,
+        "insert_tables": dict(sorted(insert_tables.items())),
+        "created_tables": created_tables,
+        "bytes_scanned": bytes_scanned,
+        "truncated": truncated,
+    }
+
+
+def _analyze_sql(source: Path, *, compressed: bool) -> dict[str, Any]:
+    try:
+        if compressed:
+            with gzip.open(source, "rb") as raw:
+                with io.TextIOWrapper(raw, encoding="utf-8", errors="replace") as stream:
+                    summary = _summarize_sql_stream(stream)
+        else:
+            with source.open("r", encoding="utf-8", errors="replace") as stream:
+                summary = _summarize_sql_stream(stream)
+    except (gzip.BadGzipFile, EOFError, OSError) as exc:
+        raise BackupAnalysisError("File is not a valid gzip archive.") from exc
+    return {"kind": "sql", "compressed": compressed, "sql": summary}
+
+
+def _safe_tar_member(member: tarfile.TarInfo) -> bool:
+    name = str(member.name or "").replace("\\", "/")
+    if not name or name.startswith("/") or "\x00" in name:
+        return False
+    if any(part in {"..", ""} for part in PurePosixPath(name).parts):
+        return False
+    if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+        return False
+    return True
+
+
+def _extract_tar_member(
+    archive: tarfile.TarFile, member: tarfile.TarInfo, destination: Path
+) -> None:
+    source = archive.extractfile(member)
+    if source is None:
+        raise BackupAnalysisError("Archive member could not be read.")
+    total = 0
+    try:
+        with source, destination.open("wb") as writer:
+            while True:
+                chunk = source.read(COPY_CHUNK_BYTES)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ANALYSIS_EXPANDED_BYTES:
+                    raise BackupAnalysisError(
+                        "Archive member expands beyond the analysis size limit."
+                    )
+                writer.write(chunk)
+    except (tarfile.TarError, OSError) as exc:
+        raise BackupAnalysisError("Archive member could not be read.") from exc
+
+
+def _analyze_tar(source: Path, tempdir: Path) -> dict[str, Any]:
+    members_out: list[dict[str, Any]] = []
+    member_count = 0
+    analyzed = 0
+    truncated = False
+    try:
+        with tarfile.open(source, "r:gz") as archive:
+            members = archive.getmembers()
+            member_count = len(members)
+            for member in members[:MAX_ANALYSIS_TAR_MEMBERS]:
+                kind = _analysis_kind(member.name)
+                safe = _safe_tar_member(member)
+                entry: dict[str, Any] = {
+                    "name": _display_text(member.name),
+                    "size_bytes": int(member.size),
+                    "size_formatted": format_size(int(member.size)),
+                    "kind": kind,
+                    "safe": safe,
+                }
+                if kind and safe and member.isfile() and analyzed < MAX_ANALYSIS_NESTED_FILES:
+                    analyzed += 1
+                    extracted = tempdir / f"member-{uuid.uuid4().hex}.bin"
+                    try:
+                        _extract_tar_member(archive, member, extracted)
+                        if kind == "sqlite":
+                            entry["analysis"] = _analyze_sqlite(
+                                extracted,
+                                tempdir,
+                                compressed=member.name.lower().endswith(".gz"),
+                            )
+                        elif kind == "sql":
+                            entry["analysis"] = _analyze_sql(
+                                extracted,
+                                compressed=member.name.lower().endswith(".gz"),
+                            )
+                        else:
+                            entry["analysis"] = {
+                                "kind": "tar",
+                                "note": "Nested archives are not expanded.",
+                            }
+                    except BackupAnalysisError as exc:
+                        entry["error"] = str(exc)
+                    finally:
+                        extracted.unlink(missing_ok=True)
+                elif kind and not safe:
+                    entry["error"] = "Unsafe archive path; skipped."
+                members_out.append(entry)
+            if member_count > MAX_ANALYSIS_TAR_MEMBERS:
+                truncated = True
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        raise BackupAnalysisError("File is not a valid .tar.gz archive.") from exc
+    return {
+        "kind": "tar",
+        "member_count": member_count,
+        "members": members_out,
+        "members_truncated": truncated,
+    }
+
+
+def analyze_backup_file(path: Path) -> dict[str, Any]:
+    """Inspect a backup read-only, cleaning every temporary file before returning."""
+    kind = _analysis_kind(path.name)
+    if not kind:
+        raise BackupAnalysisError("Unsupported backup file type.")
+    try:
+        archive_size = path.stat().st_size
+    except OSError as exc:
+        raise BackupAnalysisError("Backup could not be read.") from exc
+    if archive_size <= 0:
+        raise BackupAnalysisError("Backup file is empty.")
+    tempdir = Path(tempfile.mkdtemp(prefix="dashboard-analyze-"))
+    try:
+        if kind == "sqlite":
+            analysis = _analyze_sqlite(
+                path, tempdir, compressed=path.name.lower().endswith(".gz")
+            )
+        elif kind == "sql":
+            analysis = _analyze_sql(path, compressed=path.name.lower().endswith(".gz"))
+        else:
+            analysis = _analyze_tar(path, tempdir)
+    finally:
+        shutil.rmtree(tempdir, ignore_errors=True)
+    result = {
+        "ok": True,
+        "filename": path.name,
+        "kind": analysis.get("kind", kind),
+        "archive_size_bytes": int(archive_size),
+        "archive_size_formatted": format_size(int(archive_size)),
+        "analyzed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    result.update(analysis)
+    return result
 
 
 def _decompress_gzip(source: Path, destination: Path) -> None:

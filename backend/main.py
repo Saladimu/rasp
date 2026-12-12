@@ -32,14 +32,18 @@ from .auth import (
 )
 from .config import DATA_DIR, settings
 from .database import (
+    ANALYSIS_SUFFIXES,
     MAX_BACKUP_UPLOAD_BYTES,
+    BackupAnalysisError,
     DatabaseBusyError,
     RestoreError,
+    analyze_backup_file,
     create_database_backup,
     db_session,
     health_history_stats,
     init_db,
     purge_health_history,
+    resolve_analysis_filename,
     resolve_backup_filename,
     restore_database_from_gzip,
     row_to_dict,
@@ -1840,6 +1844,14 @@ def _safe_unlink(path: Path) -> None:
         logger.warning("Could not remove temporary backup file %s", path)
 
 
+def _analysis_upload_suffix(name: str) -> str:
+    lower = name.lower()
+    for suffix in ANALYSIS_SUFFIXES:
+        if lower.endswith(suffix):
+            return suffix
+    return ""
+
+
 @app.post("/api/admin/database/backup")
 def download_database_backup(
     save: bool = False,
@@ -1935,6 +1947,74 @@ async def restore_database_endpoint(
         logger.exception("Database restore failed")
         raise HTTPException(
             status_code=500, detail="Could not restore the database backup."
+        ) from exc
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+@app.post("/api/admin/database/analyze")
+async def analyze_database_backup_endpoint(
+    file: UploadFile | None = File(None),
+    filename: str | None = Form(None),
+    directory: str | None = Form(None),
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    has_upload = file is not None and bool(file.filename)
+    has_filename = bool(filename and filename.strip())
+    if has_upload == has_filename:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either a backup upload or a server-side backup filename.",
+        )
+    temporary: Path | None = None
+    original_name = ""
+    try:
+        if has_upload:
+            original_name = Path(file.filename or "").name
+            suffix = _analysis_upload_suffix(original_name)
+            if not suffix:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Backup upload must be a .db.gz, .sql.gz, .tar.gz, "
+                        ".db, or .sql file."
+                    ),
+                )
+            handle, temp_name = tempfile.mkstemp(
+                prefix="dashboard-analyze-upload-", suffix=suffix
+            )
+            temporary = Path(temp_name)
+            total = 0
+            with os.fdopen(handle, "wb") as writer:
+                while True:
+                    chunk = await file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_BACKUP_UPLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413, detail="Backup upload is too large."
+                        )
+                    writer.write(chunk)
+            if total == 0:
+                raise HTTPException(status_code=400, detail="Uploaded backup is empty.")
+            path = temporary
+        else:
+            path = resolve_analysis_filename(filename or "", directory)
+        result = await asyncio.to_thread(analyze_backup_file, path)
+        if original_name:
+            result["filename"] = original_name
+            result["uploaded"] = True
+        return result
+    except HTTPException:
+        raise
+    except BackupAnalysisError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (OSError, sqlite3.Error) as exc:
+        logger.exception("Backup analysis failed")
+        raise HTTPException(
+            status_code=500, detail="Could not analyze the backup file."
         ) from exc
     finally:
         if temporary is not None:

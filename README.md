@@ -162,6 +162,7 @@ Admin (session cookie required):
 - `POST /api/admin/health-history/purge` — `{"mode":"older_than_days","days":7,"vacuum":true}` or `{"mode":"all","vacuum":false}`
 - `POST /api/admin/database/backup?save=true` — download a consistent `dashboard-*.db.gz`; `save=true` also keeps a copy in `BACKUP_DIR`
 - `POST /api/admin/database/restore` — multipart `file` (`.gz`) or `filename` of a stored server backup, plus the current admin `password`
+- `POST /api/admin/database/analyze` — multipart `file` (`.db.gz`, `.sql.gz`, `.tar.gz`, `.db`, `.sql`) or `filename` plus optional `directory`; returns read-only integrity, table/row, and `health_history` statistics without touching the live database
 - `POST /api/usb/mount`
 - `POST /api/usb/unmount`
 - `POST /api/bluetooth/power`
@@ -203,6 +204,15 @@ Admin > Database Maintenance can download a consistent gzip snapshot of
 `dashboard.db` (`.db.gz`) and restore one by upload or from a stored server
 copy. Restoring requires the current admin password, runs an SQLite integrity
 check, and creates a safety backup before replacing the live database.
+
+The same section can analyze a backup without restoring it. Analyze accepts
+stored files or uploads ending in `.db.gz`, `.sql.gz`, `.tar.gz`, `.db`, or
+`.sql`. SQLite files are opened read-only for an integrity check, table row
+counts, and `health_history` statistics (row count, date span, status counts,
+and latency min/average/max). `tar.gz` members are listed safely and contained
+databases or SQL dumps are inspected without extracting to the live data
+directory. SQL dumps are streamed to count statements and inserts; they are
+never executed.
 
 Server-side backups are stored in `BACKUP_DIR`. Local runs default to
 `DATA_DIR/backups`. Docker Compose sets `BACKUP_DIR=/backups` and mounts host

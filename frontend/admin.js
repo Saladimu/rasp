@@ -5,6 +5,7 @@ let lastRunCommands = [];
 let lastReminders = [];
 let lastTelegramRecipients = [];
 let lastHealthTimeline = null;
+let lastAnalyzeBackups = [];
 let healthResizeBound = false;
 
 function show(el, on) {
@@ -285,6 +286,7 @@ function renderHealthHistoryStats(stats) {
   if (pathEl) pathEl.textContent = stats.backup_dir || "—";
   renderHealthChart(stats.health_history_timeline);
   renderBackupOptions(stats.backups);
+  renderAnalyzeOptions(stats.analyze_backups);
 }
 
 function formatBackupTime(value) {
@@ -319,6 +321,221 @@ function renderBackupOptions(backups) {
   if (previous && backups.some((backup) => backup.filename === previous)) {
     select.value = previous;
   }
+}
+
+function renderAnalyzeOptions(backups) {
+  const select = document.getElementById("db-analyze-select");
+  if (!select) return;
+  const previous = select.value === "" ? null : lastAnalyzeBackups[Number(select.value)];
+  const previousKey = previous ? `${previous.directory}\u0000${previous.filename}` : "";
+  lastAnalyzeBackups = Array.isArray(backups) ? backups : [];
+  select.innerHTML = "";
+  if (!lastAnalyzeBackups.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "No analyzable backups";
+    select.appendChild(option);
+    return;
+  }
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select a backup file…";
+  select.appendChild(placeholder);
+  lastAnalyzeBackups.forEach((backup, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    const created = formatBackupTime(backup.created_at);
+    const kind = backup.kind ? `, ${backup.kind}` : "";
+    option.textContent = `${backup.filename} (${backup.size_formatted}${kind}${created ? `, ${created}` : ""})`;
+    select.appendChild(option);
+  });
+  if (previousKey) {
+    const index = lastAnalyzeBackups.findIndex(
+      (backup) => `${backup.directory}\u0000${backup.filename}` === previousKey
+    );
+    if (index >= 0) select.value = String(index);
+  }
+}
+
+function formatAnalysisDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString();
+}
+
+function analysisBadge(value) {
+  const ok = String(value || "").toLowerCase() === "ok";
+  return `<span class="${ok ? "analysis-ok" : "analysis-bad"}">${escapeHtml(value || "unknown")}</span>`;
+}
+
+function renderAnalysisTables(tables) {
+  if (!Array.isArray(tables) || !tables.length) {
+    return `<p class="muted">No user tables found.</p>`;
+  }
+  const rows = tables.map((table) => `<tr>
+    <td>${escapeHtml(table.name)}</td>
+    <td>${table.rows == null ? "—" : formatCount(table.rows)}</td>
+  </tr>`).join("");
+  return `<div class="analysis-table-wrap"><table class="table analysis-table">
+    <thead><tr><th>Table</th><th>Rows</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+function renderHealthHistorySummary(health) {
+  if (!health) {
+    return `<p class="muted">No health_history table in this backup.</p>`;
+  }
+  const statuses = health.status_counts && Object.keys(health.status_counts).length
+    ? Object.entries(health.status_counts)
+      .map(([status, count]) => `${escapeHtml(status)}: ${formatCount(count)}`)
+      .join(", ")
+    : "—";
+  const latency = health.latency_ms
+    ? `${health.latency_ms.average == null ? "—" : `${health.latency_ms.average} ms avg`} · ${health.latency_ms.min == null ? "—" : `${health.latency_ms.min} ms min`} · ${health.latency_ms.max == null ? "—" : `${health.latency_ms.max} ms max`}`
+    : "—";
+  const span = health.first_checked_at || health.last_checked_at
+    ? `${formatAnalysisDate(health.first_checked_at)} → ${formatAnalysisDate(health.last_checked_at)}`
+    : "—";
+  return `<div class="analysis-meta">
+    <span>Health rows: <strong>${formatCount(health.rows)}</strong></span>
+    <span>Date span: ${escapeHtml(span)}</span>
+    <span>Status: ${statuses}</span>
+    <span>Latency: ${escapeHtml(latency)}</span>
+  </div>`;
+}
+
+function analysisSummaryInline(analysis) {
+  if (!analysis) return "—";
+  if (analysis.kind === "sqlite") {
+    const health = analysis.health_history
+      ? `${formatCount(analysis.health_history.rows)} health rows`
+      : "no health history";
+    return `Integrity ${analysis.integrity} · ${formatCount(analysis.table_count)} tables · ${health}`;
+  }
+  if (analysis.kind === "sql") {
+    const sql = analysis.sql || {};
+    return `${formatCount(sql.statements)} statements · ${formatCount(sql.inserts)} inserts`;
+  }
+  return analysis.note || "Nested archive";
+}
+
+function renderNestedAnalysisDetails(members) {
+  const analyzed = (members || []).filter((member) => member.analysis);
+  if (!analyzed.length) return "";
+  return analyzed.map((member) => {
+    const analysis = member.analysis;
+    let body = "";
+    if (analysis.kind === "sqlite") {
+      body = `<div class="analysis-meta">
+        <span>Integrity: ${analysisBadge(analysis.integrity)}</span>
+        <span>Database size: <strong>${escapeHtml(analysis.db_size_formatted || "—")}</strong></span>
+      </div>`;
+      body += renderHealthHistorySummary(analysis.health_history);
+      body += renderAnalysisTables(analysis.tables);
+    } else if (analysis.kind === "sql") {
+      const sql = analysis.sql || {};
+      const insertTables = sql.insert_tables && Object.keys(sql.insert_tables).length
+        ? Object.entries(sql.insert_tables)
+          .map(([name, count]) => `${escapeHtml(name)}: ${formatCount(count)}`)
+          .join(", ")
+        : "—";
+      body = `<div class="analysis-meta">
+        <span>Statements: <strong>${formatCount(sql.statements)}</strong></span>
+        <span>Inserts: <strong>${formatCount(sql.inserts)}</strong></span>
+        <span>Insert rows by table: ${insertTables}</span>
+      </div>`;
+    } else {
+      body = `<p class="muted">${escapeHtml(analysis.note || "")}</p>`;
+    }
+    return `<div class="analysis-nested"><strong>${escapeHtml(member.name)}</strong>${body}</div>`;
+  }).join("");
+}
+
+function renderAnalyzeResult(data) {
+  const container = document.getElementById("db-analyze-result");
+  if (!container) return;
+  const kindLabels = { sqlite: "SQLite database", sql: "SQL dump", tar: "tar.gz archive" };
+  const kind = kindLabels[data.kind] || data.kind || "backup";
+  let html = `<div class="analysis-head">
+    <strong>${escapeHtml(data.filename || "backup")}</strong>
+    <span class="analysis-kind">${escapeHtml(kind)}</span>
+  </div>`;
+  html += `<div class="analysis-meta">
+    <span>Archive size: ${escapeHtml(data.archive_size_formatted || "—")}</span>
+    <span>Analyzed: ${escapeHtml(formatAnalysisDate(data.analyzed_at))}</span>
+  </div>`;
+  if (data.kind === "sqlite") {
+    html += `<div class="analysis-meta">
+      <span>Database size: <strong>${escapeHtml(data.db_size_formatted || "—")}</strong></span>
+      <span>Integrity: ${analysisBadge(data.integrity)}</span>
+      <span>Tables: <strong>${formatCount(data.table_count)}</strong></span>
+      <span>Dashboard DB: <strong>${data.is_dashboard_database ? "yes" : "no"}</strong></span>
+    </div>`;
+    html += `<h4 class="analysis-subhead">health_history</h4>`;
+    html += renderHealthHistorySummary(data.health_history);
+    html += `<h4 class="analysis-subhead">Tables</h4>`;
+    html += renderAnalysisTables(data.tables);
+  } else if (data.kind === "sql") {
+    const sql = data.sql || {};
+    const created = Array.isArray(sql.created_tables) && sql.created_tables.length
+      ? sql.created_tables.map((name) => escapeHtml(name)).join(", ")
+      : "—";
+    html += `<div class="analysis-meta">
+      <span>Statements: <strong>${formatCount(sql.statements)}</strong></span>
+      <span>Inserts: <strong>${formatCount(sql.inserts)}</strong></span>
+      <span>Created tables: ${created}</span>
+    </div>`;
+    if (sql.insert_tables && Object.keys(sql.insert_tables).length) {
+      const rows = Object.entries(sql.insert_tables)
+        .map(([name, count]) => `<tr><td>${escapeHtml(name)}</td><td>${formatCount(count)}</td></tr>`)
+        .join("");
+      html += `<div class="analysis-table-wrap"><table class="table analysis-table">
+        <thead><tr><th>Table</th><th>Insert statements</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>`;
+    } else {
+      html += `<p class="muted">No INSERT statements found.</p>`;
+    }
+    if (sql.truncated) {
+      html += `<p class="analysis-note">Scan stopped at the size limit; counts are partial.</p>`;
+    }
+  } else if (data.kind === "tar") {
+    const members = Array.isArray(data.members) ? data.members : [];
+    html += `<div class="analysis-meta">
+      <span>Members: <strong>${formatCount(data.member_count)}</strong></span>
+      <span>Analyzed files: <strong>${formatCount(members.filter((member) => member.analysis).length)}</strong></span>
+    </div>`;
+    const rows = members.map((member) => {
+      let result = "—";
+      if (member.error) {
+        result = `<span class="analysis-bad">${escapeHtml(member.error)}</span>`;
+      } else if (member.analysis) {
+        result = escapeHtml(analysisSummaryInline(member.analysis));
+      } else if (member.safe === false) {
+        result = `<span class="analysis-bad">Unsafe path; skipped</span>`;
+      }
+      return `<tr>
+        <td class="analysis-member">${escapeHtml(member.name)}</td>
+        <td>${escapeHtml(member.size_formatted || "—")}</td>
+        <td>${escapeHtml(member.kind || "other")}</td>
+        <td>${result}</td>
+      </tr>`;
+    }).join("");
+    html += rows
+      ? `<div class="analysis-table-wrap"><table class="table analysis-table">
+          <thead><tr><th>Member</th><th>Size</th><th>Type</th><th>Result</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>`
+      : `<p class="muted">Archive has no members.</p>`;
+    if (data.members_truncated) {
+      html += `<p class="analysis-note">Only the first ${formatCount(members.length)} members are shown.</p>`;
+    }
+    html += renderNestedAnalysisDetails(members);
+  }
+  container.innerHTML = html;
+  container.classList.remove("hidden");
 }
 
 function backupFilenameFromResponse(res) {
@@ -1448,6 +1665,71 @@ document.getElementById("db-restore-form").addEventListener("submit", async (eve
     );
   } catch (err) {
     setAlert("db-restore-error", err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+});
+
+document.getElementById("db-analyze-file").addEventListener("change", () => {
+  const fileInput = document.getElementById("db-analyze-file");
+  const select = document.getElementById("db-analyze-select");
+  if (fileInput.files && fileInput.files.length) select.value = "";
+});
+
+document.getElementById("db-analyze-select").addEventListener("change", () => {
+  const fileInput = document.getElementById("db-analyze-file");
+  const select = document.getElementById("db-analyze-select");
+  if (select.value) fileInput.value = "";
+});
+
+document.getElementById("db-analyze-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fileInput = document.getElementById("db-analyze-file");
+  const select = document.getElementById("db-analyze-select");
+  const file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+  const selected = select.value;
+  const container = document.getElementById("db-analyze-result");
+  if (!file && !selected) {
+    setAlert("db-analyze-ok", "");
+    setAlert("db-analyze-error", "Choose a stored backup file or upload one to analyze.");
+    return;
+  }
+  const body = new FormData();
+  if (file) {
+    body.append("file", file);
+  } else {
+    const backup = lastAnalyzeBackups[Number(selected)];
+    if (!backup) {
+      setAlert("db-analyze-ok", "");
+      setAlert("db-analyze-error", "The selected backup is no longer available. Refresh and try again.");
+      return;
+    }
+    body.append("filename", backup.filename);
+    if (backup.directory) body.append("directory", backup.directory);
+  }
+  const button = document.getElementById("db-analyze-btn");
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Analyzing…";
+  setAlert("db-analyze-error", "");
+  setAlert("db-analyze-ok", "");
+  if (container) container.classList.add("hidden");
+  try {
+    const headers = {};
+    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    const res = await fetch("/api/admin/database/analyze", {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      body
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Analysis failed");
+    renderAnalyzeResult(data);
+    setAlert("db-analyze-ok", `Analyzed ${data.filename}.`);
+  } catch (err) {
+    setAlert("db-analyze-error", err.message);
   } finally {
     button.disabled = false;
     button.textContent = original;

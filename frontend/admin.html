@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=47">
+  <link rel="stylesheet" href="/static/style.css?v=48">
 </head>
 <body>
   <div class="shell">
@@ -407,6 +407,24 @@
                 <button class="btn danger" id="db-restore-btn" type="submit">Restore Backup</button>
               </div>
             </form>
+            <form class="form alert-form" id="db-analyze-form">
+              <div class="alert" id="db-analyze-error"></div>
+              <div class="alert success" id="db-analyze-ok"></div>
+              <strong class="form-heading">Analyze Backup</strong>
+              <p class="muted">Inspect a stored or uploaded backup without restoring it. Analysis is read-only and never modifies the live dashboard.db.</p>
+              <label>Stored backup file
+                <select id="db-analyze-select" name="filename">
+                  <option value="">No analyzable backups</option>
+                </select>
+              </label>
+              <label>Or upload a backup (*.db.gz, *.sql.gz, *.tar.gz, *.db, *.sql)
+                <input id="db-analyze-file" name="file" type="file" accept=".gz,.db,.sql,application/gzip,application/x-gzip,application/x-tar">
+              </label>
+              <div class="actions">
+                <button class="btn secondary" id="db-analyze-btn" type="submit">Analyze Backup</button>
+              </div>
+              <div class="backup-analysis hidden" id="db-analyze-result" aria-live="polite"></div>
+            </form>
           </div>
         </section>
       </div>
@@ -502,6 +520,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=24"></script>
+  <script src="/static/admin.js?v=25"></script>
 </body>
 </html>
