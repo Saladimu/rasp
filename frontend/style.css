@@ -687,6 +687,19 @@ input[type="file"]::file-selector-button {
   display: none;
 }
 
+.stat-latched {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.stat-latched[hidden] {
+  display: none;
+}
+
 .stat-alert.warn {
   color: var(--warning);
   background: var(--warning-bg);
@@ -1694,6 +1707,7 @@ input, textarea, select {
   .stat span { font-size: 0.7rem; }
   .stat strong { font-size: 1rem; margin-top: 4px; }
   .stat em { font-size: 0.74rem; margin-top: 4px; }
+  .stat-latched { font-size: 0.7rem; margin-top: 4px; }
 
   .toolbar { margin: 6px 0 12px; }
   .toolbar .muted { display: none; }

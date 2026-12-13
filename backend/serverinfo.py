@@ -2186,12 +2186,14 @@ def _collect_server_info_uncached() -> dict[str, Any]:
     return result
 
 
-def collect_server_info() -> dict[str, Any]:
-    cached = _CACHE["data"]
-    if cached and time.monotonic() - _CACHE["ts"] < _CACHE_TTL:
-        return dict(cached)
-    with _collect_lock:
+def collect_server_info(refresh: bool = False) -> dict[str, Any]:
+    if not refresh:
         cached = _CACHE["data"]
         if cached and time.monotonic() - _CACHE["ts"] < _CACHE_TTL:
             return dict(cached)
+    with _collect_lock:
+        if not refresh:
+            cached = _CACHE["data"]
+            if cached and time.monotonic() - _CACHE["ts"] < _CACHE_TTL:
+                return dict(cached)
         return _collect_server_info_uncached()

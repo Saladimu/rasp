@@ -926,7 +926,7 @@ def _dashboard_status_payload(
 
 
 @app.get("/api/dashboard")
-async def dashboard() -> dict[str, Any]:
+async def dashboard(refresh: bool = False) -> dict[str, Any]:
     rows = await asyncio.to_thread(fetch_apps, None, True)
     app_rows = [row for row in rows if (row.get("kind") or "application") != "website"]
     site_rows = [row for row in rows if row.get("kind") == "website"]
@@ -939,7 +939,7 @@ async def dashboard() -> dict[str, Any]:
         asyncio.create_task(check_apps(missing))
     (summary, app_statuses, site_statuses), server, tailscale, metrics = await asyncio.gather(
         asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
-        asyncio.to_thread(collect_server_info),
+        asyncio.to_thread(collect_server_info, refresh),
         asyncio.to_thread(get_tailscale_info),
         asyncio.to_thread(metrics_series, 24),
     )
@@ -978,8 +978,8 @@ async def list_website_status(refresh: bool = False) -> dict[str, Any]:
 
 
 @app.get("/api/server-info")
-def server_info() -> dict[str, Any]:
-    return collect_server_info()
+def server_info(refresh: bool = False) -> dict[str, Any]:
+    return collect_server_info(refresh)
 
 
 @app.get("/api/metrics/history")

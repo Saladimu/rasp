@@ -115,6 +115,15 @@ function formatStamp(iso) {
   return `${day} ${STAMP_MONTHS[date.getMonth()]} ${hours}:${minutes}`;
 }
 
+function powerLatched(raw, status) {
+  const match = /throttled=(0x[0-9a-f]+|\d+)/i.exec(raw || "");
+  if (match) {
+    const value = Number.parseInt(match[1], /^0x/i.test(match[1]) ? 16 : 10);
+    if (Number.isFinite(value)) return value > 0 && (value & 0xf) === 0;
+  }
+  return status === "Past Undervoltage" || status === "Past Throttle";
+}
+
 function applyPowerDelivery(info) {
   const status = info.power || "Not Available";
   const voltageState = info.power_voltage_state || "unknown";
@@ -126,7 +135,9 @@ function applyPowerDelivery(info) {
   const card = document.getElementById("stat-power-card");
   const detailEl = document.getElementById("stat-power-detail");
   const alertEl = document.getElementById("stat-power-alert");
+  const latchedEl = document.getElementById("stat-power-latched");
   setText("stat-power", status);
+  if (latchedEl) latchedEl.hidden = !powerLatched(raw, status);
   if (detailEl) {
     if (status === "Not Available") {
       detailEl.textContent = [detail, warningStamp ? `last warning ${warningStamp}` : ""].filter(Boolean).join(" · ");
@@ -1274,7 +1285,7 @@ async function loadDashboard(refresh = false) {
         fetch("/api/websites/status?refresh=true", { cache: "no-store" })
       ]);
     }
-    const res = await fetch("/api/dashboard", { cache: "no-store" });
+    const res = await fetch(`/api/dashboard${refresh ? "?refresh=true" : ""}`, { cache: "no-store" });
     if (!res.ok) throw new Error("offline");
     const data = await res.json();
     applyServerInfo(data.server);
