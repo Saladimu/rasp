@@ -364,46 +364,289 @@ function formatAnalysisDate(value) {
   return date.toLocaleString();
 }
 
-function analysisBadge(value) {
-  const ok = String(value || "").toLowerCase() === "ok";
-  return `<span class="${ok ? "analysis-ok" : "analysis-bad"}">${escapeHtml(value || "unknown")}</span>`;
+function analysisNode(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = String(text);
+  return node;
 }
 
-function renderAnalysisTables(tables) {
+function analysisChip(label, value, options = {}) {
+  const chip = analysisNode("span", "analysis-chip");
+  chip.appendChild(analysisNode("span", "analysis-chip-label", label));
+  const tone = options.tone === "ok" ? "analysis-ok" : options.tone === "bad" ? "analysis-bad" : null;
+  chip.appendChild(analysisNode("strong", tone, value));
+  return chip;
+}
+
+function analysisCount(value) {
+  return value == null || value === "" ? "—" : formatCount(value);
+}
+
+function analysisLatency(value) {
+  const number = Number(value);
+  return value == null || !Number.isFinite(number) ? "—" : `${number} ms`;
+}
+
+function analysisPercent(count, total) {
+  if (!total || !count) return "0%";
+  const percent = (count / total) * 100;
+  return percent >= 10 ? `${percent.toFixed(0)}%` : `${percent.toFixed(1)}%`;
+}
+
+const ANALYSIS_STATUSES = [
+  { key: "online", label: "Online" },
+  { key: "offline", label: "Offline" },
+  { key: "unknown", label: "Unknown" }
+];
+
+function analysisStatusCounts(bucket) {
+  const counts = (bucket && bucket.status_counts) || {};
+  return {
+    online: Number(counts.online) || 0,
+    offline: Number(counts.offline) || 0,
+    unknown: Number(counts.unknown) || 0
+  };
+}
+
+function analysisBucketTotal(bucket, counts) {
+  const total = bucket ? Number(bucket.total_rows) : NaN;
+  if (Number.isFinite(total) && total >= 0) return total;
+  return counts.online + counts.offline + counts.unknown;
+}
+
+function buildAnalysisTable(headers, rows, options = {}) {
+  if (!Array.isArray(rows) || !rows.length) {
+    return analysisNode("p", "muted", options.emptyText || "No rows.");
+  }
+  const wrap = analysisNode("div", "analysis-table-wrap");
+  const table = analysisNode("table", "table analysis-table");
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headers.forEach((label) => headRow.appendChild(analysisNode("th", null, label)));
+  thead.appendChild(headRow);
+  const tbody = document.createElement("tbody");
+  rows.forEach((cells) => {
+    const row = document.createElement("tr");
+    cells.forEach((cell, index) => {
+      const className = index === 0 ? options.firstColumnClass : null;
+      row.appendChild(analysisNode("td", className, cell));
+    });
+    tbody.appendChild(row);
+  });
+  table.append(thead, tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+function buildAnalysisTables(tables) {
   if (!Array.isArray(tables) || !tables.length) {
-    return `<p class="muted">No user tables found.</p>`;
+    return analysisNode("p", "muted", "No user tables found.");
   }
-  const rows = tables.map((table) => `<tr>
-    <td>${escapeHtml(table.name)}</td>
-    <td>${table.rows == null ? "—" : formatCount(table.rows)}</td>
-  </tr>`).join("");
-  return `<div class="analysis-table-wrap"><table class="table analysis-table">
-    <thead><tr><th>Table</th><th>Rows</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table></div>`;
+  const rows = tables.map((entry) => [entry.name, analysisCount(entry.rows)]);
+  return buildAnalysisTable(["Table", "Rows"], rows, { firstColumnClass: "analysis-member" });
 }
 
-function renderHealthHistorySummary(health) {
-  if (!health) {
-    return `<p class="muted">No health_history table in this backup.</p>`;
+function buildAnalysisStats() {
+  const wrap = analysisNode("div", "analysis-stats");
+  const cards = {};
+  const defs = [{ key: "total", label: "Total Health Rows", className: "" }].concat(
+    ANALYSIS_STATUSES.map((status) => ({ key: status.key, label: status.label, className: status.key }))
+  );
+  defs.forEach((def) => {
+    const card = analysisNode("div", `analysis-stat ${def.className}`.trim());
+    card.appendChild(analysisNode("span", "analysis-stat-label", def.label));
+    const value = analysisNode("strong", "analysis-stat-value", "0");
+    const detail = analysisNode("em", "analysis-stat-detail", def.key === "total" ? "" : "0%");
+    card.append(value, detail);
+    wrap.appendChild(card);
+    cards[def.key] = { value, detail };
+  });
+  return { wrap, cards };
+}
+
+function buildAnalysisBar() {
+  const wrap = analysisNode("div", "analysis-bar-wrap");
+  const bar = analysisNode("div", "analysis-bar");
+  bar.setAttribute("role", "img");
+  const segments = {};
+  const legend = {};
+  const legendRow = analysisNode("div", "analysis-bar-legend");
+  ANALYSIS_STATUSES.forEach((status) => {
+    const segment = analysisNode("span", `analysis-bar-segment ${status.key}`);
+    segment.style.width = "0%";
+    bar.appendChild(segment);
+    segments[status.key] = segment;
+
+    const item = analysisNode("span", "legend-item");
+    item.appendChild(analysisNode("i", `legend-dot ${status.key}`));
+    item.appendChild(analysisNode("span", null, status.label));
+    const count = analysisNode("strong", null, "0");
+    const percent = analysisNode("span", "analysis-legend-percent", "0%");
+    item.append(count, percent);
+    legendRow.appendChild(item);
+    legend[status.key] = { count, percent };
+  });
+  wrap.appendChild(bar);
+  wrap.appendChild(legendRow);
+
+  const latency = analysisNode("p", "analysis-latency");
+  latency.appendChild(analysisNode("span", "analysis-latency-title", "Latency"));
+  const latencyRefs = {};
+  [["avg", "avg"], ["min", "min"], ["max", "max"]].forEach(([key, label]) => {
+    const part = analysisNode("span", "analysis-latency-part");
+    part.appendChild(analysisNode("span", null, `${label} `));
+    const value = analysisNode("strong", null, "—");
+    part.appendChild(value);
+    latency.appendChild(part);
+    latencyRefs[key] = value;
+  });
+  wrap.appendChild(latency);
+  return { wrap, bar, segments, legend, latencyRefs };
+}
+
+function buildHealthReview(health) {
+  const fragment = document.createDocumentFragment();
+  const dates = Array.isArray(health.available_dates) ? health.available_dates.filter(Boolean) : [];
+  const byDate = health.by_date && typeof health.by_date === "object" ? health.by_date : {};
+  const allBucket = {
+    total_rows: health.total_rows != null ? health.total_rows : health.rows,
+    status_counts: health.status_counts,
+    latency_ms: health.latency_ms
+  };
+  const stats = buildAnalysisStats();
+  const bar = buildAnalysisBar();
+
+  const update = (bucket, scopeLabel) => {
+    const counts = analysisStatusCounts(bucket);
+    const total = analysisBucketTotal(bucket, counts);
+    stats.cards.total.value.textContent = formatCount(total);
+    stats.cards.total.detail.textContent = scopeLabel;
+    ANALYSIS_STATUSES.forEach((status) => {
+      const count = counts[status.key];
+      const percent = total ? (count / total) * 100 : 0;
+      stats.cards[status.key].value.textContent = formatCount(count);
+      stats.cards[status.key].detail.textContent = analysisPercent(count, total);
+      bar.segments[status.key].style.width = `${percent}%`;
+      bar.segments[status.key].title = `${status.label}: ${formatCount(count)} (${analysisPercent(count, total)})`;
+      bar.legend[status.key].count.textContent = formatCount(count);
+      bar.legend[status.key].percent.textContent = analysisPercent(count, total);
+    });
+    const latency = (bucket && bucket.latency_ms) || {};
+    bar.latencyRefs.avg.textContent = analysisLatency(latency.avg);
+    bar.latencyRefs.min.textContent = analysisLatency(latency.min);
+    bar.latencyRefs.max.textContent = analysisLatency(latency.max);
+    bar.bar.classList.toggle("is-empty", total === 0);
+    bar.bar.setAttribute(
+      "aria-label",
+      `Online ${formatCount(counts.online)}, offline ${formatCount(counts.offline)}, unknown ${formatCount(counts.unknown)}`
+    );
+  };
+
+  if (dates.length) {
+    const row = analysisNode("div", "analysis-date-row");
+    const label = analysisNode("label", "analysis-date-field");
+    label.appendChild(analysisNode("span", null, "Date"));
+    const select = document.createElement("select");
+    select.className = "analysis-date-select";
+    const all = document.createElement("option");
+    all.value = "";
+    all.textContent = "All Dates";
+    select.appendChild(all);
+    dates.forEach((day) => {
+      const option = document.createElement("option");
+      option.value = day;
+      option.textContent = day;
+      select.appendChild(option);
+    });
+    label.appendChild(select);
+    row.appendChild(label);
+    if (health.timezone) {
+      row.appendChild(analysisNode("span", "analysis-date-zone", `Dates in ${health.timezone}`));
+    }
+    select.addEventListener("change", () => {
+      const day = select.value;
+      update(day ? byDate[day] : allBucket, day || "All dates");
+    });
+    fragment.appendChild(row);
   }
-  const statuses = health.status_counts && Object.keys(health.status_counts).length
-    ? Object.entries(health.status_counts)
-      .map(([status, count]) => `${escapeHtml(status)}: ${formatCount(count)}`)
-      .join(", ")
+
+  fragment.append(stats.wrap, bar.wrap);
+  update(allBucket, "All dates");
+  return fragment;
+}
+
+function buildAnalysisReviewHead(data, kindLabel) {
+  const head = analysisNode("div", "analysis-review-head");
+  const title = analysisNode("div", "analysis-review-title");
+  title.appendChild(analysisNode("strong", "analysis-review-name", data.filename || "backup"));
+  title.appendChild(analysisNode("span", "analysis-kind", kindLabel));
+  head.appendChild(title);
+
+  const chips = analysisNode("div", "analysis-chips");
+  chips.appendChild(analysisChip("Archive", data.archive_size_formatted || "—"));
+  if (data.analyzed_at) {
+    chips.appendChild(analysisChip("Analyzed", formatAnalysisDate(data.analyzed_at)));
+  }
+  head.appendChild(chips);
+  return { head, chips };
+}
+
+function buildSqliteReview(data) {
+  const card = analysisNode("section", "analysis-review");
+  const { head, chips } = buildAnalysisReviewHead(data, "SQLite database");
+  chips.appendChild(analysisChip("DB size", data.db_size_formatted || "—"));
+  const integrityOk = String(data.integrity || "").toLowerCase() === "ok";
+  chips.appendChild(
+    analysisChip("Integrity", data.integrity || "unknown", { tone: integrityOk ? "ok" : "bad" })
+  );
+  chips.appendChild(analysisChip("Tables", formatCount(data.table_count)));
+  const health = data.health_history;
+  const span = health && (health.date_min || health.date_max)
+    ? `${health.date_min || "—"} → ${health.date_max || "—"}`
     : "—";
-  const latency = health.latency_ms
-    ? `${health.latency_ms.average == null ? "—" : `${health.latency_ms.average} ms avg`} · ${health.latency_ms.min == null ? "—" : `${health.latency_ms.min} ms min`} · ${health.latency_ms.max == null ? "—" : `${health.latency_ms.max} ms max`}`
+  chips.appendChild(analysisChip("Date span", span));
+  card.appendChild(head);
+
+  if (health) {
+    card.appendChild(buildHealthReview(health));
+  } else {
+    card.appendChild(analysisNode("p", "muted", "No health_history table in this backup."));
+  }
+
+  card.appendChild(analysisNode("h4", "analysis-subhead", "Tables"));
+  card.appendChild(buildAnalysisTables(data.tables));
+  return card;
+}
+
+function buildSqlReview(data) {
+  const card = analysisNode("section", "analysis-review");
+  const { head, chips } = buildAnalysisReviewHead(data, "SQL dump");
+  const sql = data.sql || {};
+  chips.appendChild(analysisChip("Statements", formatCount(sql.statements)));
+  chips.appendChild(analysisChip("Inserts", formatCount(sql.inserts)));
+  card.appendChild(head);
+
+  const created = Array.isArray(sql.created_tables) && sql.created_tables.length
+    ? sql.created_tables.join(", ")
     : "—";
-  const span = health.first_checked_at || health.last_checked_at
-    ? `${formatAnalysisDate(health.first_checked_at)} → ${formatAnalysisDate(health.last_checked_at)}`
-    : "—";
-  return `<div class="analysis-meta">
-    <span>Health rows: <strong>${formatCount(health.rows)}</strong></span>
-    <span>Date span: ${escapeHtml(span)}</span>
-    <span>Status: ${statuses}</span>
-    <span>Latency: ${escapeHtml(latency)}</span>
-  </div>`;
+  card.appendChild(analysisNode("p", "analysis-meta-line", `Created tables: ${created}`));
+
+  const insertTables = sql.insert_tables && typeof sql.insert_tables === "object"
+    ? Object.entries(sql.insert_tables)
+    : [];
+  card.appendChild(analysisNode("h4", "analysis-subhead", "Insert statements by table"));
+  card.appendChild(
+    buildAnalysisTable(
+      ["Table", "Insert statements"],
+      insertTables.map(([name, count]) => [name, formatCount(count)]),
+      { firstColumnClass: "analysis-member", emptyText: "No INSERT statements found." }
+    )
+  );
+  if (sql.truncated) {
+    card.appendChild(analysisNode("p", "analysis-note", "Scan stopped at the size limit; counts are partial."));
+  }
+  return card;
 }
 
 function analysisSummaryInline(analysis) {
@@ -421,120 +664,74 @@ function analysisSummaryInline(analysis) {
   return analysis.note || "Nested archive";
 }
 
-function renderNestedAnalysisDetails(members) {
-  const analyzed = (members || []).filter((member) => member.analysis);
-  if (!analyzed.length) return "";
-  return analyzed.map((member) => {
-    const analysis = member.analysis;
-    let body = "";
-    if (analysis.kind === "sqlite") {
-      body = `<div class="analysis-meta">
-        <span>Integrity: ${analysisBadge(analysis.integrity)}</span>
-        <span>Database size: <strong>${escapeHtml(analysis.db_size_formatted || "—")}</strong></span>
-      </div>`;
-      body += renderHealthHistorySummary(analysis.health_history);
-      body += renderAnalysisTables(analysis.tables);
-    } else if (analysis.kind === "sql") {
-      const sql = analysis.sql || {};
-      const insertTables = sql.insert_tables && Object.keys(sql.insert_tables).length
-        ? Object.entries(sql.insert_tables)
-          .map(([name, count]) => `${escapeHtml(name)}: ${formatCount(count)}`)
-          .join(", ")
-        : "—";
-      body = `<div class="analysis-meta">
-        <span>Statements: <strong>${formatCount(sql.statements)}</strong></span>
-        <span>Inserts: <strong>${formatCount(sql.inserts)}</strong></span>
-        <span>Insert rows by table: ${insertTables}</span>
-      </div>`;
-    } else {
-      body = `<p class="muted">${escapeHtml(analysis.note || "")}</p>`;
+function buildNestedAnalysis(member) {
+  const wrap = analysisNode("div", "analysis-nested");
+  const analysis = member.analysis;
+  if (analysis.kind === "sqlite") {
+    wrap.appendChild(buildSqliteReview({ ...analysis, filename: member.name, analyzed_at: null }));
+  } else if (analysis.kind === "sql") {
+    wrap.appendChild(buildSqlReview({ ...analysis, filename: member.name, analyzed_at: null }));
+  } else {
+    wrap.appendChild(analysisNode("strong", null, member.name));
+    wrap.appendChild(analysisNode("p", "muted", analysis.note || "Nested archives are not expanded."));
+  }
+  return wrap;
+}
+
+function buildTarReview(data) {
+  const card = analysisNode("section", "analysis-review");
+  const { head, chips } = buildAnalysisReviewHead(data, "tar.gz archive");
+  const members = Array.isArray(data.members) ? data.members : [];
+  chips.appendChild(analysisChip("Members", formatCount(data.member_count)));
+  chips.appendChild(
+    analysisChip("Analyzed files", formatCount(members.filter((member) => member.analysis).length))
+  );
+  card.appendChild(head);
+
+  const rows = members.map((member) => {
+    let result = "—";
+    if (member.error) {
+      result = member.error;
+    } else if (member.analysis) {
+      result = analysisSummaryInline(member.analysis);
+    } else if (member.safe === false) {
+      result = "Unsafe path; skipped";
     }
-    return `<div class="analysis-nested"><strong>${escapeHtml(member.name)}</strong>${body}</div>`;
-  }).join("");
+    return [member.name, member.size_formatted || "—", member.kind || "other", result];
+  });
+  card.appendChild(
+    buildAnalysisTable(["Member", "Size", "Type", "Result"], rows, {
+      firstColumnClass: "analysis-member",
+      emptyText: "Archive has no members."
+    })
+  );
+  if (data.members_truncated) {
+    card.appendChild(
+      analysisNode("p", "analysis-note", `Only the first ${formatCount(members.length)} members are shown.`)
+    );
+  }
+  members
+    .filter((member) => member.analysis)
+    .forEach((member) => card.appendChild(buildNestedAnalysis(member)));
+  return card;
 }
 
 function renderAnalyzeResult(data) {
   const container = document.getElementById("db-analyze-result");
   if (!container) return;
-  const kindLabels = { sqlite: "SQLite database", sql: "SQL dump", tar: "tar.gz archive" };
-  const kind = kindLabels[data.kind] || data.kind || "backup";
-  let html = `<div class="analysis-head">
-    <strong>${escapeHtml(data.filename || "backup")}</strong>
-    <span class="analysis-kind">${escapeHtml(kind)}</span>
-  </div>`;
-  html += `<div class="analysis-meta">
-    <span>Archive size: ${escapeHtml(data.archive_size_formatted || "—")}</span>
-    <span>Analyzed: ${escapeHtml(formatAnalysisDate(data.analyzed_at))}</span>
-  </div>`;
+  container.replaceChildren();
   if (data.kind === "sqlite") {
-    html += `<div class="analysis-meta">
-      <span>Database size: <strong>${escapeHtml(data.db_size_formatted || "—")}</strong></span>
-      <span>Integrity: ${analysisBadge(data.integrity)}</span>
-      <span>Tables: <strong>${formatCount(data.table_count)}</strong></span>
-      <span>Dashboard DB: <strong>${data.is_dashboard_database ? "yes" : "no"}</strong></span>
-    </div>`;
-    html += `<h4 class="analysis-subhead">health_history</h4>`;
-    html += renderHealthHistorySummary(data.health_history);
-    html += `<h4 class="analysis-subhead">Tables</h4>`;
-    html += renderAnalysisTables(data.tables);
+    container.appendChild(buildSqliteReview(data));
   } else if (data.kind === "sql") {
-    const sql = data.sql || {};
-    const created = Array.isArray(sql.created_tables) && sql.created_tables.length
-      ? sql.created_tables.map((name) => escapeHtml(name)).join(", ")
-      : "—";
-    html += `<div class="analysis-meta">
-      <span>Statements: <strong>${formatCount(sql.statements)}</strong></span>
-      <span>Inserts: <strong>${formatCount(sql.inserts)}</strong></span>
-      <span>Created tables: ${created}</span>
-    </div>`;
-    if (sql.insert_tables && Object.keys(sql.insert_tables).length) {
-      const rows = Object.entries(sql.insert_tables)
-        .map(([name, count]) => `<tr><td>${escapeHtml(name)}</td><td>${formatCount(count)}</td></tr>`)
-        .join("");
-      html += `<div class="analysis-table-wrap"><table class="table analysis-table">
-        <thead><tr><th>Table</th><th>Insert statements</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table></div>`;
-    } else {
-      html += `<p class="muted">No INSERT statements found.</p>`;
-    }
-    if (sql.truncated) {
-      html += `<p class="analysis-note">Scan stopped at the size limit; counts are partial.</p>`;
-    }
+    container.appendChild(buildSqlReview(data));
   } else if (data.kind === "tar") {
-    const members = Array.isArray(data.members) ? data.members : [];
-    html += `<div class="analysis-meta">
-      <span>Members: <strong>${formatCount(data.member_count)}</strong></span>
-      <span>Analyzed files: <strong>${formatCount(members.filter((member) => member.analysis).length)}</strong></span>
-    </div>`;
-    const rows = members.map((member) => {
-      let result = "—";
-      if (member.error) {
-        result = `<span class="analysis-bad">${escapeHtml(member.error)}</span>`;
-      } else if (member.analysis) {
-        result = escapeHtml(analysisSummaryInline(member.analysis));
-      } else if (member.safe === false) {
-        result = `<span class="analysis-bad">Unsafe path; skipped</span>`;
-      }
-      return `<tr>
-        <td class="analysis-member">${escapeHtml(member.name)}</td>
-        <td>${escapeHtml(member.size_formatted || "—")}</td>
-        <td>${escapeHtml(member.kind || "other")}</td>
-        <td>${result}</td>
-      </tr>`;
-    }).join("");
-    html += rows
-      ? `<div class="analysis-table-wrap"><table class="table analysis-table">
-          <thead><tr><th>Member</th><th>Size</th><th>Type</th><th>Result</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table></div>`
-      : `<p class="muted">Archive has no members.</p>`;
-    if (data.members_truncated) {
-      html += `<p class="analysis-note">Only the first ${formatCount(members.length)} members are shown.</p>`;
-    }
-    html += renderNestedAnalysisDetails(members);
+    container.appendChild(buildTarReview(data));
+  } else {
+    const card = analysisNode("section", "analysis-review");
+    card.appendChild(analysisNode("strong", "analysis-review-name", data.filename || "backup"));
+    card.appendChild(analysisNode("p", "muted", "Unsupported analysis result."));
+    container.appendChild(card);
   }
-  container.innerHTML = html;
   container.classList.remove("hidden");
 }
 

@@ -141,6 +141,13 @@ Settings live in `backend/config.py` and are loaded from `.env`
 - `health_history` keeps probe results for 7 days. `system_metrics` keeps
   CPU/RAM/disk/temperature samples for 7 days; the monitor loop records one
   sample per interval and the dashboard chart downsamples to 96 points.
+- `POST /api/admin/database/analyze` returns a `health_history` summary with
+  `total_rows`, normalized `status_counts` (`online`/`offline`/`unknown`),
+  `latency_ms` (`avg`/`min`/`max`), `date_min`/`date_max`, `available_dates`
+  and `by_date` buckets. Dates use the analyzed database's stored
+  `settings.timezone`, falling back to `ALERT_TIMEZONE`. The admin panel
+  renders this as a review card and filters by date client-side, so the
+  dropdown never re-uploads or re-analyzes the backup.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
 - `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from

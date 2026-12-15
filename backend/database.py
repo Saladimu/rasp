@@ -13,8 +13,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
-from .config import BACKUP_DIR, DATA_DIR, DB_PATH
+from .config import BACKUP_DIR, DATA_DIR, DB_PATH, settings
 
 SQLITE_HEADER = b"SQLite format 3\x00"
 BACKUP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.db\.gz$")
@@ -534,6 +535,58 @@ def _decompress_gzip_for_analysis(source: Path, destination: Path) -> None:
         raise BackupAnalysisError("Backup archive is empty.")
 
 
+def _analysis_timezone(conn: sqlite3.Connection) -> ZoneInfo:
+    """Resolve the timezone used to bucket health rows into calendar dates."""
+    name = ""
+    try:
+        row = conn.execute(
+            "SELECT value FROM settings WHERE key = 'timezone'"
+        ).fetchone()
+        if row and str(row[0]).strip():
+            name = str(row[0]).strip()
+    except sqlite3.Error:
+        pass
+    if not name:
+        name = str(settings.alert_timezone or "Asia/Jakarta").strip() or "Asia/Jakarta"
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        try:
+            return ZoneInfo("Asia/Jakarta")
+        except Exception:
+            return timezone.utc
+
+
+def _local_date(value: Any, tz: Any) -> str | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return text[:10] or None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    try:
+        return parsed.astimezone(tz).date().isoformat()
+    except (ValueError, OverflowError):
+        return text[:10] or None
+
+
+def _empty_date_bucket() -> dict[str, Any]:
+    return {
+        "total_rows": 0,
+        "status_counts": {"online": 0, "offline": 0, "unknown": 0},
+        "latency_sum": 0.0,
+        "latency_count": 0,
+        "latency_min": None,
+        "latency_max": None,
+    }
+
+
 def _health_history_summary(conn: sqlite3.Connection) -> dict[str, Any] | None:
     tables = {
         str(row[0])
@@ -542,47 +595,93 @@ def _health_history_summary(conn: sqlite3.Connection) -> dict[str, Any] | None:
     if "health_history" not in tables:
         return None
     columns = {str(row[1]) for row in conn.execute('PRAGMA table_info("health_history")')}
-    summary: dict[str, Any] = {}
+    tz = _analysis_timezone(conn)
+    overall = _empty_date_bucket()
+    by_date: dict[str, dict[str, Any]] = {}
+    first_ts: str | None = None
+    last_ts: str | None = None
+    checked_expr = '"checked_at"' if "checked_at" in columns else "NULL"
+    status_expr = '"status"' if "status" in columns else "NULL"
+    latency_expr = '"latency_ms"' if "latency_ms" in columns else "NULL"
     try:
-        summary["rows"] = int(
-            conn.execute('SELECT COUNT(*) FROM "health_history"').fetchone()[0]
+        cursor = conn.execute(
+            f'SELECT {checked_expr}, {status_expr}, {latency_expr} FROM "health_history"'
         )
     except sqlite3.Error:
-        return None
-    if "checked_at" in columns:
         try:
-            row = conn.execute(
-                'SELECT MIN(checked_at), MAX(checked_at) FROM "health_history"'
-            ).fetchone()
-            summary["first_checked_at"] = row[0] if row else None
-            summary["last_checked_at"] = row[1] if row else None
+            rows = int(conn.execute('SELECT COUNT(*) FROM "health_history"').fetchone()[0])
         except sqlite3.Error:
-            pass
-    if "status" in columns:
-        try:
-            summary["status_counts"] = {
-                str(row[0]): int(row[1])
-                for row in conn.execute(
-                    'SELECT status, COUNT(*) FROM "health_history" '
-                    "GROUP BY status ORDER BY status"
-                )
-            }
-        except sqlite3.Error:
-            pass
-    if "latency_ms" in columns:
-        try:
-            row = conn.execute(
-                "SELECT AVG(latency_ms), MIN(latency_ms), MAX(latency_ms) "
-                'FROM "health_history" WHERE latency_ms IS NOT NULL'
-            ).fetchone()
-            summary["latency_ms"] = {
-                "average": round(float(row[0]), 2) if row and row[0] is not None else None,
-                "min": int(row[1]) if row and row[1] is not None else None,
-                "max": int(row[2]) if row and row[2] is not None else None,
-            }
-        except (sqlite3.Error, TypeError, ValueError):
-            pass
-    return summary
+            return None
+        cursor = None
+        overall["total_rows"] = rows
+    if cursor is not None:
+        for checked_at, status, latency in cursor:
+            overall["total_rows"] += 1
+            status_key = str(status or "unknown").strip().lower()
+            if status_key not in overall["status_counts"]:
+                status_key = "unknown"
+            overall["status_counts"][status_key] += 1
+            latency_value: int | None = None
+            if latency is not None:
+                try:
+                    latency_value = int(latency)
+                except (TypeError, ValueError):
+                    latency_value = None
+            timestamp = str(checked_at).strip() if checked_at else ""
+            if timestamp:
+                if first_ts is None or timestamp < first_ts:
+                    first_ts = timestamp
+                if last_ts is None or timestamp > last_ts:
+                    last_ts = timestamp
+            day = _local_date(timestamp, tz)
+            bucket = by_date.get(day) if day else None
+            if day and bucket is None:
+                bucket = _empty_date_bucket()
+                by_date[day] = bucket
+            for target in (overall, bucket):
+                if target is None:
+                    continue
+                if latency_value is not None:
+                    target["latency_sum"] += latency_value
+                    target["latency_count"] += 1
+                    if target["latency_min"] is None or latency_value < target["latency_min"]:
+                        target["latency_min"] = latency_value
+                    if target["latency_max"] is None or latency_value > target["latency_max"]:
+                        target["latency_max"] = latency_value
+            if bucket is not None:
+                bucket["total_rows"] += 1
+                bucket["status_counts"][status_key] += 1
+
+    def _latency(bucket: dict[str, Any]) -> dict[str, Any]:
+        count = int(bucket["latency_count"])
+        return {
+            "avg": round(bucket["latency_sum"] / count, 2) if count else None,
+            "min": bucket["latency_min"],
+            "max": bucket["latency_max"],
+        }
+
+    available_dates = sorted(by_date.keys(), reverse=True)
+    by_date_out = {
+        day: {
+            "total_rows": by_date[day]["total_rows"],
+            "status_counts": dict(by_date[day]["status_counts"]),
+            "latency_ms": _latency(by_date[day]),
+        }
+        for day in available_dates
+    }
+    return {
+        "rows": overall["total_rows"],
+        "total_rows": overall["total_rows"],
+        "first_checked_at": first_ts,
+        "last_checked_at": last_ts,
+        "date_min": _local_date(first_ts, tz),
+        "date_max": _local_date(last_ts, tz),
+        "status_counts": dict(overall["status_counts"]),
+        "latency_ms": _latency(overall),
+        "available_dates": available_dates,
+        "by_date": by_date_out,
+        "timezone": getattr(tz, "key", "UTC"),
+    }
 
 
 def _analyze_sqlite_file(path: Path) -> dict[str, Any]:
@@ -623,6 +722,13 @@ def _analyze_sqlite_file(path: Path) -> dict[str, Any]:
             except sqlite3.Error:
                 count = None
             tables.append({"name": name, "rows": count})
+        tables.sort(
+            key=lambda item: (
+                item["rows"] is None,
+                -(item["rows"] or 0),
+                item["name"],
+            )
+        )
         health = _health_history_summary(conn)
     except sqlite3.Error as exc:
         raise BackupAnalysisError("Backup is not a readable SQLite database.") from exc

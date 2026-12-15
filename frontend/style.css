@@ -534,6 +534,260 @@ html[data-theme="light"] .alert.success {
   font-size: 0.8rem;
 }
 
+.analysis-review {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.analysis-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.analysis-review-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.analysis-review-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.analysis-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.analysis-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.analysis-chip-label {
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.68rem;
+}
+
+.analysis-chip strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+
+.analysis-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.analysis-date-select {
+  width: auto;
+  min-width: 150px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-date-zone {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.analysis-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.analysis-stat {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.analysis-stat.online { border-left: 3px solid var(--online); }
+.analysis-stat.offline { border-left: 3px solid var(--offline); }
+.analysis-stat.unknown { border-left: 3px solid var(--warning); }
+
+.analysis-stat-label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.analysis-stat-value {
+  display: block;
+  margin-top: 6px;
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-stat-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-style: normal;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.analysis-bar-wrap {
+  min-width: 0;
+}
+
+.analysis-bar {
+  display: flex;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.analysis-bar.is-empty {
+  border: 1px dashed var(--line);
+  background: transparent;
+}
+
+.analysis-bar-segment {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.analysis-bar-segment.online { background: var(--online); }
+.analysis-bar-segment.offline { background: var(--offline); }
+.analysis-bar-segment.unknown { background: var(--warning); }
+
+.analysis-bar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.analysis-legend-percent {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-latency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.analysis-latency-title {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+}
+
+.analysis-latency-part {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-latency-part + .analysis-latency-part::before {
+  content: "·";
+  margin-right: 4px;
+  color: var(--muted);
+}
+
+.analysis-latency strong {
+  color: var(--text);
+}
+
+.analysis-meta-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.analysis-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-nested .analysis-review {
+  margin-top: 10px;
+}
+
+@media (max-width: 900px) {
+  .analysis-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .analysis-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .analysis-review-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .analysis-date-field {
+    flex-wrap: wrap;
+  }
+
+  .analysis-date-select {
+    width: 100%;
+  }
+}
+
 @media (max-width: 720px) {
   .backup-analysis {
     padding: 12px;
@@ -1865,4 +2119,12 @@ input, textarea, select {
   #clock { display: none; }
   .brand p { display: none; }
   .db-stats { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  /* The generic mobile .table min-width forces analysis tables to scroll
+     horizontally, which hides the row counts on a two-column layout. */
+  .analysis-table-wrap .analysis-table {
+    min-width: 0;
+  }
 }
