@@ -1273,8 +1273,101 @@ function escapeAttr(value) {
 
 let pendingRetry = 0;
 let dashboardInFlight = false;
+let dashboardAuthenticated = false;
+
+function showUserGate(showGate) {
+  const gate = document.getElementById("user-login-gate");
+  const app = document.getElementById("dashboard-app");
+  if (gate) gate.classList.toggle("hidden", !showGate);
+  if (app) app.classList.toggle("hidden", showGate);
+}
+
+function applyUserIdentity(user) {
+  const username = user && user.username ? String(user.username) : "";
+  const greeting = document.getElementById("user-greeting");
+  const logoutBtn = document.getElementById("user-logout-btn");
+  if (greeting) {
+    greeting.textContent = username ? `Welcome, ${username}` : "Welcome";
+    greeting.classList.toggle("hidden", !username);
+  }
+  if (logoutBtn) logoutBtn.classList.toggle("hidden", !dashboardAuthenticated);
+}
+
+async function fetchUserSession() {
+  try {
+    const res = await fetch("/api/user/session", { cache: "no-store", credentials: "same-origin" });
+    if (!res.ok) return { authenticated: false };
+    return await res.json();
+  } catch (_err) {
+    return { authenticated: false };
+  }
+}
+
+async function enterDashboard(user) {
+  dashboardAuthenticated = true;
+  showUserGate(false);
+  applyUserIdentity(user || {});
+  await syncAdminSession();
+  await loadDashboard(false);
+}
+
+async function initAccess() {
+  const session = await fetchUserSession();
+  if (session.authenticated) {
+    await enterDashboard(session.user || {});
+    return;
+  }
+  dashboardAuthenticated = false;
+  applyUserIdentity(null);
+  showUserGate(true);
+}
+
+function bindUserLogin() {
+  const form = document.getElementById("user-login-form");
+  if (form) {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const errorEl = document.getElementById("user-login-error");
+      if (errorEl) {
+        errorEl.textContent = "";
+        errorEl.classList.remove("show");
+      }
+      const button = form.querySelector("button[type='submit']");
+      if (button) button.disabled = true;
+      try {
+        const res = await fetch("/api/user/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ email: form.email.value, pin: form.pin.value })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Sign in failed.");
+        form.reset();
+        await enterDashboard(data.user || {});
+      } catch (err) {
+        if (errorEl) {
+          errorEl.textContent = err.message || "Sign in failed.";
+          errorEl.classList.add("show");
+        }
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+  const logoutBtn = document.getElementById("user-logout-btn");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/api/user/logout", { method: "POST", credentials: "same-origin" });
+      } catch (_err) {}
+      window.location.reload();
+    });
+  }
+}
 
 async function loadDashboard(refresh = false) {
+  if (!dashboardAuthenticated) return;
   if (dashboardInFlight) return;
   if (!refresh && document.hidden) return;
   dashboardInFlight = true;
@@ -1286,6 +1379,12 @@ async function loadDashboard(refresh = false) {
       ]);
     }
     const res = await fetch(`/api/dashboard${refresh ? "?refresh=true" : ""}`, { cache: "no-store" });
+    if (res.status === 401) {
+      dashboardAuthenticated = false;
+      applyUserIdentity(null);
+      showUserGate(true);
+      return;
+    }
     if (!res.ok) throw new Error("offline");
     const data = await res.json();
     applyServerInfo(data.server);
@@ -1357,14 +1456,14 @@ setInterval(() => {
   if (!document.hidden) renderClock();
 }, 1000);
 initTheme();
-loadDashboard();
-syncAdminSession();
+bindUserLogin();
+initAccess();
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
+  if (!document.hidden && dashboardAuthenticated) {
     syncAdminSession();
     loadDashboard(false);
   }
 });
 setInterval(() => {
-  if (!document.hidden) loadDashboard(false);
+  if (!document.hidden && dashboardAuthenticated) loadDashboard(false);
 }, 30000);

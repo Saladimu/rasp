@@ -13,6 +13,8 @@ from .database import db_session
 
 COOKIE_NAME = "dashboard_session"
 CSRF_COOKIE_NAME = "dashboard_csrf"
+DASHBOARD_USER_COOKIE_NAME = "dashboard_user_session"
+DASHBOARD_USER_SCOPE = "dashboard_user"
 MAX_FAILED_ATTEMPTS = 8
 LOCKOUT_SECONDS = 15 * 60
 SESSION_MAX_AGE = settings.session_days * 24 * 60 * 60
@@ -137,6 +139,56 @@ def clear_session_cookies(response: Response) -> None:
     response.delete_cookie(CSRF_COOKIE_NAME, path="/")
 
 
+def create_dashboard_user_token(user_id: int) -> str:
+    data = {
+        "uid": int(user_id),
+        "s": DASHBOARD_USER_SCOPE,
+        "iat": int(time.time()),
+        "exp": int(time.time()) + SESSION_MAX_AGE,
+        "n": secrets.token_hex(8),
+    }
+    payload = json.dumps(data, separators=(",", ":"))
+    encoded = payload.encode("utf-8").hex()
+    return f"{encoded}.{_sign(encoded)}"
+
+
+def set_dashboard_user_cookie(response: Response, user_id: int) -> None:
+    response.set_cookie(
+        DASHBOARD_USER_COOKIE_NAME,
+        create_dashboard_user_token(user_id),
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        max_age=SESSION_MAX_AGE,
+        path="/",
+    )
+
+
+def clear_dashboard_user_cookie(response: Response) -> None:
+    response.delete_cookie(DASHBOARD_USER_COOKIE_NAME, path="/")
+
+
+def current_dashboard_user(request: Request) -> dict[str, Any] | None:
+    token = request.cookies.get(DASHBOARD_USER_COOKIE_NAME)
+    if not token:
+        return None
+    payload = decode_session_token(token)
+    if not payload or payload.get("s") != DASHBOARD_USER_SCOPE:
+        return None
+    try:
+        user_id = int(payload.get("uid"))
+    except (TypeError, ValueError):
+        return None
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT id, email, username FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {"id": row["id"], "email": row["email"], "username": row["username"]}
+
+
 def current_user(request: Request) -> str | None:
     token = request.cookies.get(COOKIE_NAME)
     if not token:
@@ -145,6 +197,20 @@ def current_user(request: Request) -> str | None:
     if not payload:
         return None
     return str(payload.get("u") or "")
+
+
+def require_dashboard_access(request: Request) -> dict[str, Any]:
+    user = current_dashboard_user(request)
+    if user:
+        return {"authenticated": True, "user": user, "is_admin": False}
+    admin = current_user(request)
+    if admin:
+        return {
+            "authenticated": True,
+            "user": {"id": None, "email": None, "username": admin, "is_admin": True},
+            "is_admin": True,
+        }
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
 
 
 def require_admin(request: Request) -> str:

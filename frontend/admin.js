@@ -4,6 +4,7 @@ let lastWebsites = [];
 let lastRunCommands = [];
 let lastReminders = [];
 let lastTelegramRecipients = [];
+let lastUsers = [];
 let lastHealthTimeline = null;
 let lastAnalyzeBackups = [];
 let healthResizeBound = false;
@@ -159,6 +160,53 @@ function renderRunCommands() {
       </td>
     </tr>
   `).join("") || `<tr><td colspan="3" class="muted">No saved commands yet.</td></tr>`;
+}
+
+function renderUsers() {
+  const body = document.getElementById("user-table");
+  body.innerHTML = lastUsers.map((user) => `
+    <tr>
+      <td>${escapeHtml(user.email)}</td>
+      <td>${escapeHtml(user.username)}</td>
+      <td class="actions">
+        <button class="btn secondary" data-edit-user="${user.id}" type="button">Edit</button>
+        <button class="btn danger" data-delete-user="${user.id}" type="button">Delete</button>
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="3" class="muted">No dashboard users yet.</td></tr>`;
+}
+
+async function loadUsers() {
+  const data = await api("/api/admin/users");
+  lastUsers = data.users || [];
+  renderUsers();
+}
+
+function resetUserForm() {
+  const form = document.getElementById("user-form");
+  form.id.value = "";
+  form.email.value = "";
+  form.username.value = "";
+  form.pin.value = "";
+  form.pin.required = true;
+  form.pin.placeholder = "4 to 8 digits";
+  document.getElementById("user-submit").textContent = "Add User";
+  document.getElementById("user-cancel").classList.add("hidden");
+}
+
+function editUser(user) {
+  const form = document.getElementById("user-form");
+  form.id.value = user.id;
+  form.email.value = user.email || "";
+  form.username.value = user.username || "";
+  form.pin.value = "";
+  form.pin.required = false;
+  form.pin.placeholder = "Leave blank to keep current PIN";
+  document.getElementById("user-submit").textContent = "Save User";
+  document.getElementById("user-cancel").classList.remove("hidden");
+  setAlert("user-error", "");
+  setAlert("user-ok", "");
+  form.email.focus();
 }
 
 function formatCount(value) {
@@ -834,6 +882,7 @@ async function enterAdmin(username) {
   // Now initialize with the cleared state
   initCollapsibleSections();
   await loadAdminLists();
+  await loadUsers();
   await loadAlertSettings();
   await loadHealthcheckHosts();
   await loadReminders();
@@ -1184,6 +1233,57 @@ document.getElementById("run-command-table").addEventListener("click", async (ev
   } catch (err) {
     setAlert("run-command-error", err.message);
     setAlert("run-command-ok", "");
+  }
+});
+
+document.getElementById("user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const editing = Boolean(form.id.value);
+  const payload = { email: form.email.value, username: form.username.value };
+  const pin = form.pin.value.trim();
+  if (pin) payload.pin = pin;
+  try {
+    await api(editing ? `/api/admin/users/${form.id.value}` : "/api/admin/users", {
+      method: editing ? "PUT" : "POST",
+      body: JSON.stringify(payload)
+    });
+    resetUserForm();
+    await loadUsers();
+    setAlert("user-error", "");
+    setAlert("user-ok", editing ? "User updated." : "User added.");
+  } catch (err) {
+    setAlert("user-error", err.message);
+    setAlert("user-ok", "");
+  }
+});
+
+document.getElementById("user-cancel").addEventListener("click", () => {
+  resetUserForm();
+  setAlert("user-error", "");
+  setAlert("user-ok", "");
+});
+
+document.getElementById("user-table").addEventListener("click", async (event) => {
+  const editId = event.target.getAttribute("data-edit-user");
+  if (editId) {
+    const user = lastUsers.find((item) => String(item.id) === editId);
+    if (user) editUser(user);
+    return;
+  }
+  const deleteId = event.target.getAttribute("data-delete-user");
+  if (!deleteId) return;
+  const user = lastUsers.find((item) => String(item.id) === deleteId);
+  if (!window.confirm(`Delete user "${user ? user.email : ""}"?`)) return;
+  try {
+    await api(`/api/admin/users/${deleteId}`, { method: "DELETE" });
+    if (document.getElementById("user-form").id.value === deleteId) resetUserForm();
+    await loadUsers();
+    setAlert("user-error", "");
+    setAlert("user-ok", "User deleted.");
+  } catch (err) {
+    setAlert("user-error", err.message);
+    setAlert("user-ok", "");
   }
 });
 

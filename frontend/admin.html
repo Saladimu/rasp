@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=50">
+  <link rel="stylesheet" href="/static/style.css?v=51">
 </head>
 <body>
   <div class="shell">
@@ -99,6 +99,51 @@
               </thead>
               <tbody id="website-table"></tbody>
             </table>
+          </div>
+        </section>
+
+        <section class="admin-section" data-section="users">
+          <div class="admin-section-head">
+            <button class="section-toggle" type="button" aria-expanded="true">
+              <span class="chevron" aria-hidden="true"></span>
+              <span>
+                <span class="section-title">Users</span>
+                <span class="muted">Dashboard visitors who sign in with email and PIN.</span>
+              </span>
+            </button>
+          </div>
+          <div class="admin-section-body">
+            <form class="form alert-form" id="user-form">
+              <div class="alert" id="user-error"></div>
+              <div class="alert success" id="user-ok"></div>
+              <input type="hidden" name="id" value="">
+              <div class="row">
+                <label>Email
+                  <input name="email" type="email" maxlength="254" placeholder="user@example.com" autocomplete="off" required>
+                </label>
+                <label>Username
+                  <input name="username" type="text" maxlength="80" placeholder="saladimu" autocomplete="off" required>
+                </label>
+              </div>
+              <label>PIN
+                <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" minlength="4" maxlength="8" placeholder="4 to 8 digits" autocomplete="new-password" required>
+                <span class="muted" id="user-pin-hint">PIN must be 4 to 8 digits.</span>
+              </label>
+              <div class="actions">
+                <button class="btn" id="user-submit" type="submit">Add User</button>
+                <button class="btn secondary hidden" id="user-cancel" type="button">Cancel</button>
+              </div>
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Email</th>
+                    <th>Username</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="user-table"></tbody>
+              </table>
+            </form>
           </div>
         </section>
 
@@ -520,6 +565,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=26"></script>
+  <script src="/static/admin.js?v=27"></script>
 </body>
 </html>

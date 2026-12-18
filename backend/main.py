@@ -20,11 +20,16 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from .auth import (
     CSRF_COOKIE_NAME,
+    clear_dashboard_user_cookie,
     clear_session_cookies,
     client_ip,
+    current_dashboard_user,
     current_user,
+    hash_password,
     record_attempt,
     require_admin,
+    require_dashboard_access,
+    set_dashboard_user_cookie,
     set_session_cookies,
     too_many_attempts,
     verify_admin_password,
@@ -65,6 +70,8 @@ from .models import (
     AlertSettingsPayload,
     AppPayload,
     BluetoothPowerPayload,
+    DashboardUserLoginRequest,
+    DashboardUserPayload,
     HostPayload,
     HealthHistoryPurgePayload,
     LoginRequest,
@@ -163,6 +170,30 @@ def fetch_apps(kind: str | None = None, visible_only: bool = False) -> list[dict
     with db_session() as conn:
         rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]
+
+
+def fetch_dashboard_users() -> list[dict[str, Any]]:
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, email, username, created_at, updated_at
+            FROM users
+            ORDER BY username COLLATE NOCASE, id
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def fetch_dashboard_user_row(conn, user_id: int) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT id, email, username, created_at, updated_at
+        FROM users
+        WHERE id = ?
+        """,
+        (user_id,),
+    ).fetchone()
+    return dict(row) if row else None
 
 
 def validate_payload(payload: AppPayload) -> None:
@@ -926,7 +957,10 @@ def _dashboard_status_payload(
 
 
 @app.get("/api/dashboard")
-async def dashboard(refresh: bool = False) -> dict[str, Any]:
+async def dashboard(
+    refresh: bool = False,
+    _: Any = Depends(require_dashboard_access),
+) -> dict[str, Any]:
     rows = await asyncio.to_thread(fetch_apps, None, True)
     app_rows = [row for row in rows if (row.get("kind") or "application") != "website"]
     site_rows = [row for row in rows if row.get("kind") == "website"]
@@ -956,34 +990,46 @@ async def dashboard(refresh: bool = False) -> dict[str, Any]:
 
 
 @app.get("/api/apps")
-def list_apps() -> dict[str, Any]:
+def list_apps(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
     apps = [public_app(row) for row in fetch_apps("application", visible_only=True)]
     return {"apps": apps}
 
 
 @app.get("/api/websites")
-def list_websites() -> dict[str, Any]:
+def list_websites(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
     websites = [public_app(row) for row in fetch_apps("website", visible_only=True)]
     return {"websites": websites}
 
 
 @app.get("/api/status")
-async def list_status(refresh: bool = False) -> dict[str, Any]:
+async def list_status(
+    refresh: bool = False,
+    _: Any = Depends(require_dashboard_access),
+) -> dict[str, Any]:
     return {"statuses": await collect_status("application", refresh)}
 
 
 @app.get("/api/websites/status")
-async def list_website_status(refresh: bool = False) -> dict[str, Any]:
+async def list_website_status(
+    refresh: bool = False,
+    _: Any = Depends(require_dashboard_access),
+) -> dict[str, Any]:
     return {"statuses": await collect_status("website", refresh)}
 
 
 @app.get("/api/server-info")
-def server_info(refresh: bool = False) -> dict[str, Any]:
+def server_info(
+    refresh: bool = False,
+    _: Any = Depends(require_dashboard_access),
+) -> dict[str, Any]:
     return collect_server_info(refresh)
 
 
 @app.get("/api/metrics/history")
-def metrics_history(hours: int = 24) -> dict[str, Any]:
+def metrics_history(
+    hours: int = 24,
+    _: Any = Depends(require_dashboard_access),
+) -> dict[str, Any]:
     return metrics_series(hours)
 
 
@@ -1023,6 +1069,61 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict[s
 
 @app.post("/api/auth/logout")
 def logout(response: Response) -> dict[str, Any]:
+    clear_session_cookies(response)
+    return {"ok": True}
+
+
+@app.get("/api/user/session")
+def user_session(request: Request) -> dict[str, Any]:
+    user = current_dashboard_user(request)
+    if user:
+        return {"authenticated": True, "user": user}
+    admin = current_user(request)
+    if admin:
+        return {
+            "authenticated": True,
+            "user": {"id": None, "email": None, "username": admin, "is_admin": True},
+        }
+    return {"authenticated": False}
+
+
+@app.post("/api/user/login")
+def user_login(
+    payload: DashboardUserLoginRequest,
+    request: Request,
+    response: Response,
+) -> dict[str, Any]:
+    rate_key = f"user:{client_ip(request)}"
+    if too_many_attempts(rate_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Try again later.",
+        )
+    with db_session() as conn:
+        user = row_to_dict(
+            conn.execute(
+                "SELECT id, email, username, pin_hash FROM users WHERE email = ?",
+                (payload.email,),
+            ).fetchone()
+        )
+    if not user or not verify_password(payload.pin, user["pin_hash"]):
+        record_attempt(rate_key, False)
+        raise HTTPException(status_code=401, detail="Invalid email or PIN.")
+    record_attempt(rate_key, True)
+    set_dashboard_user_cookie(response, int(user["id"]))
+    return {
+        "authenticated": True,
+        "user": {
+            "id": user["id"],
+            "email": user["email"],
+            "username": user["username"],
+        },
+    }
+
+
+@app.post("/api/user/logout")
+def user_logout(response: Response) -> dict[str, Any]:
+    clear_dashboard_user_cookie(response)
     clear_session_cookies(response)
     return {"ok": True}
 
@@ -1526,6 +1627,89 @@ def connect_wifi(payload: WiFiConnectPayload, _: str = Depends(require_admin)) -
     record_wifi_activity()
     _clear_server_cache()
     return {"ok": True, "wifi": get_wifi_info()}
+
+
+@app.get("/api/admin/users")
+def admin_list_users(_: str = Depends(require_admin)) -> dict[str, Any]:
+    return {"users": fetch_dashboard_users()}
+
+
+@app.post("/api/admin/users")
+def create_dashboard_user(
+    payload: DashboardUserPayload,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    if not payload.pin:
+        raise HTTPException(status_code=422, detail="PIN is required.")
+    with db_session() as conn:
+        duplicate = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            (payload.email,),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="A user with that email already exists.")
+        try:
+            cursor = conn.execute(
+                "INSERT INTO users (email, username, pin_hash) VALUES (?, ?, ?)",
+                (payload.email, payload.username, hash_password(payload.pin)),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(
+                status_code=409, detail="A user with that email already exists."
+            ) from exc
+        user = fetch_dashboard_user_row(conn, int(cursor.lastrowid))
+    return {"user": user}
+
+
+@app.put("/api/admin/users/{user_id}")
+def update_dashboard_user(
+    user_id: int,
+    payload: DashboardUserPayload,
+    _: str = Depends(require_admin),
+) -> dict[str, Any]:
+    with db_session() as conn:
+        if fetch_dashboard_user_row(conn, user_id) is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        duplicate = conn.execute(
+            "SELECT id FROM users WHERE email = ? AND id != ?",
+            (payload.email, user_id),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="A user with that email already exists.")
+        try:
+            if payload.pin:
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET email = ?, username = ?, pin_hash = ?, updated_at = datetime('now')
+                    WHERE id = ?
+                    """,
+                    (payload.email, payload.username, hash_password(payload.pin), user_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET email = ?, username = ?, updated_at = datetime('now')
+                    WHERE id = ?
+                    """,
+                    (payload.email, payload.username, user_id),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(
+                status_code=409, detail="A user with that email already exists."
+            ) from exc
+        user = fetch_dashboard_user_row(conn, user_id)
+    return {"user": user}
+
+
+@app.delete("/api/admin/users/{user_id}")
+def delete_dashboard_user(user_id: int, _: str = Depends(require_admin)) -> dict[str, Any]:
+    with db_session() as conn:
+        if fetch_dashboard_user_row(conn, user_id) is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return {"ok": True}
 
 
 @app.get("/api/admin/apps")

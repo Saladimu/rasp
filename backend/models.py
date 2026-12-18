@@ -10,6 +10,8 @@ REMINDER_DATE_RE = re.compile(r"^\d{2}-\d{2}-\d{2}$")
 REMINDER_TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 TELEGRAM_CHAT_ID_RE = re.compile(r"^-?\d{1,64}$")
 TELEGRAM_USERNAME_RE = re.compile(r"^@?[A-Za-z][A-Za-z0-9_]{0,63}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PIN_RE = re.compile(r"^\d{4,8}$")
 
 ALLOWED_ICONS = {
     "folder",
@@ -61,6 +63,58 @@ ALLOWED_ICONS = {
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=128)
+
+
+class DashboardUserPayload(BaseModel):
+    email: str = Field(min_length=1, max_length=254)
+    username: str = Field(min_length=1, max_length=80)
+    pin: Optional[str] = Field(default=None, max_length=8)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if not EMAIL_RE.fullmatch(email):
+            raise ValueError("Enter a valid email address.")
+        return email
+
+    @field_validator("username")
+    @classmethod
+    def strip_username(cls, value: str) -> str:
+        username = value.strip()
+        if not username:
+            raise ValueError("Username is required.")
+        return username
+
+    @field_validator("pin")
+    @classmethod
+    def validate_pin(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        pin = value.strip()
+        if not pin:
+            return None
+        if not PIN_RE.fullmatch(pin):
+            raise ValueError("PIN must be 4 to 8 digits.")
+        return pin
+
+
+class DashboardUserLoginRequest(BaseModel):
+    email: str = Field(min_length=1, max_length=254)
+    pin: str = Field(min_length=1, max_length=8)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("pin")
+    @classmethod
+    def strip_pin(cls, value: str) -> str:
+        pin = value.strip()
+        if not PIN_RE.fullmatch(pin):
+            raise ValueError("PIN must be 4 to 8 digits.")
+        return pin
 
 
 class AppPayload(BaseModel):

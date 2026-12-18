@@ -11,10 +11,25 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=50">
+  <link rel="stylesheet" href="/static/style.css?v=51">
 </head>
 <body>
-  <div class="shell">
+  <div class="auth-gate" id="user-login-gate">
+    <section class="panel">
+      <div class="page-title">
+        <h1>Dashboard Access</h1>
+        <p>Sign in with your email and PIN to view this dashboard.</p>
+      </div>
+      <div class="alert" id="user-login-error"></div>
+      <form class="form" id="user-login-form">
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>PIN <input name="pin" type="password" inputmode="numeric" maxlength="8" pattern="\d{4,8}" autocomplete="current-password" required></label>
+        <button class="btn" type="submit">Sign in</button>
+        <a class="btn secondary" href="/admin">Admin Login</a>
+      </form>
+    </section>
+  </div>
+  <div class="shell hidden" id="dashboard-app">
     <header class="topbar">
       <div class="brand">
         <img class="brand-mark" src="/static/favicon.svg" alt="">
@@ -24,10 +39,12 @@
         </div>
       </div>
       <div class="meta">
+        <div class="chip user-greeting hidden" id="user-greeting"></div>
         <div class="chip" id="clock">--</div>
         <div class="chip"><span class="dot unknown" id="server-dot"></span><span id="server-status">Unknown</span></div>
         <button class="btn secondary hidden" id="install-btn" type="button">Install App</button>
         <button class="btn secondary" id="refresh-btn" type="button">Refresh Status</button>
+        <button class="btn secondary hidden" id="user-logout-btn" type="button">Logout</button>
         <button class="btn secondary" id="theme-toggle" type="button" aria-label="Toggle theme" title="Toggle theme"></button>
         <a class="btn" href="/admin">Admin Login</a>
       </div>
@@ -120,6 +137,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=39"></script>
+  <script src="/static/app.js?v=40"></script>
 </body>
 </html>

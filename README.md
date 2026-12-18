@@ -14,7 +14,8 @@ A lightweight, self-hosted control panel for a personal home server. It provides
 - 7-day health-check activity chart in Admin > Database Maintenance
 - Telegram or HTTPS webhook alerts after consecutive failures, with optional quiet hours
 - Installable PWA with cached CSS/JS for faster repeat visits
-- SQLite persistence for applications and the hashed admin account
+- SQLite persistence for applications, dashboard users, and the hashed admin account
+- Email and PIN login gate for dashboard visitors, with a Users section in `/admin`
 - Session cookies, CSRF protection, login rate limiting, and health-check host allowlisting
 - Docker Compose deployment with a persistent data volume
 
@@ -116,9 +117,13 @@ Health-check targets must:
 
 Private or loopback addresses are allowed only when the hostname or IP is present in the allowlist. This is intentional for a home server, but keep the allowlist limited to services you control.
 
-## Public and admin APIs
+## Public and dashboard APIs
 
 Public:
+
+- `GET /api/health`
+
+Dashboard (dashboard user session or admin session required):
 
 - `GET /api/dashboard`
 - `GET /api/apps`
@@ -128,13 +133,19 @@ Public:
 - `GET /api/websites/status`
 - `GET /api/server-info`
 - `GET /api/metrics/history?hours=24`
-- `GET /api/health`
+- `GET /api/user/session`
+- `POST /api/user/login`
+- `POST /api/user/logout`
 
 Admin (session cookie required):
 
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
 - `GET /api/auth/session`
+- `GET /api/admin/users`
+- `POST /api/admin/users`
+- `PUT /api/admin/users/{id}`
+- `DELETE /api/admin/users/{id}`
 - `GET /api/admin/apps`
 - `POST /api/admin/apps`
 - `PUT /api/admin/apps/{id}`
@@ -248,6 +259,7 @@ The `./data` directory is mounted as a volume, so applications and the admin acc
 - Review health-check URLs before saving them. The backend rejects targets outside the allowlist.
 - The Applications panel runs commands saved in Admin > Parameter Run Command as the dashboard user. Commands that start with `sudo` are rejected. Keep admin credentials private and do not expose the dashboard publicly without a trusted access layer.
 - Rotate the admin password with `RESET_ADMIN_PASSWORD=true`, restart once, then set it back to `false`.
+- Dashboard users authenticate with an email and a 4-8 digit PIN. Manage them in Admin > Users; PINs are stored as bcrypt hashes. Deleting a user invalidates their dashboard session on the next request.
 
 ## Environment variables
 

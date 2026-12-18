@@ -1669,6 +1669,31 @@ html[data-theme="light"] .stat.temp-unknown {
   border-radius: 24px;
 }
 
+.auth-gate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.auth-gate .panel {
+  width: min(440px, 100%);
+  margin: 0;
+}
+
+.auth-gate .form {
+  margin-top: 18px;
+}
+
+.user-greeting {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .form {
   display: grid;
   gap: 12px;

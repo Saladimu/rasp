@@ -134,10 +134,19 @@ Settings live in `backend/config.py` and are loaded from `.env`
   again at execution time.
 - Do not log or commit secrets from `.env`, `data/.session_secret`, or the
   SQLite database.
+- Dashboard visitors authenticate separately from admins. `users` rows store a
+  normalized lowercase email, username, and a bcrypt `pin_hash`. Sessions use
+  the `dashboard_user_session` cookie and only grant dashboard read access;
+  admin routes still require `dashboard_session` plus CSRF. Dashboard data
+  routes accept either a dashboard user session or an admin session.
 
 ## Persistence and operations
 
 - `DATA_DIR/dashboard.db` is the main database; it uses WAL and foreign keys.
+- `users` holds dashboard visitors (`email`, `username`, `pin_hash`). Admin
+  accounts stay in `admin_users`; the two auth systems are intentionally
+  separate. The admin panel's Users section manages `users` through
+  `/api/admin/users`.
 - `health_history` keeps probe results for 7 days. `system_metrics` keeps
   CPU/RAM/disk/temperature samples for 7 days; the monitor loop records one
   sample per interval and the dashboard chart downsamples to 96 points.
