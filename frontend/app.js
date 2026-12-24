@@ -197,7 +197,10 @@ function applyFreellmUsage(usage) {
       : "Usage data unavailable.";
   }
   const card = document.getElementById("stat-freellm-card");
-  if (card) card.classList.toggle("card-unknown", !available);
+  if (card) {
+    card.title = "FreeLLMAPI usage from instabox (rasp2)";
+    card.classList.toggle("card-unknown", !available);
+  }
 }
 
 function applyServerInfo(info) {
