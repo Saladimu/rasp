@@ -157,6 +157,10 @@ Settings live in `backend/config.py` and are loaded from `.env`
   `settings.timezone`, falling back to `ALERT_TIMEZONE`. The admin panel
   renders this as a review card and filters by date client-side, so the
   dropdown never re-uploads or re-analyzes the backup.
+- `DATA_DIR/freellm_usage.json` is refreshed by a host cron every 5 minutes and
+  powers the dashboard FreeLLMAPI Usage card (`freellm_usage` in
+  `/api/dashboard`, plus `/api/freellm-usage`). Missing or invalid JSON yields
+  `{"available": false}`; the card then shows as unavailable.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
 - `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from

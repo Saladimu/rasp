@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 import re
@@ -102,6 +103,7 @@ from .ssrf import (
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 ICON_DIR = DATA_DIR / "icons"
+FREELLM_USAGE_PATH = DATA_DIR / "freellm_usage.json"
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
@@ -942,6 +944,42 @@ def count_states(items: list[dict[str, Any]]) -> dict[str, Any]:
     return counts
 
 
+def _format_token_count(value: int) -> str:
+    if value >= 1_000_000:
+        return f"{value / 1_000_000:.1f}M"
+    if value >= 1_000:
+        return f"{value / 1_000:.1f}K"
+    return str(value)
+
+
+def read_freellm_usage() -> dict[str, Any]:
+    try:
+        payload = json.loads(FREELLM_USAGE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"available": False}
+    if not isinstance(payload, dict):
+        return {"available": False}
+    tokens = payload.get("tokens")
+    requests = payload.get("requests")
+    if not isinstance(tokens, int) or isinstance(tokens, bool):
+        return {"available": False}
+    if not isinstance(requests, int) or isinstance(requests, bool):
+        return {"available": False}
+    if tokens < 0 or requests < 0:
+        return {"available": False}
+    month = payload.get("month")
+    month = month.strip() if isinstance(month, str) else ""
+    formatted = payload.get("formatted")
+    formatted = formatted.strip() if isinstance(formatted, str) else ""
+    return {
+        "available": True,
+        "month": month,
+        "tokens": tokens,
+        "requests": requests,
+        "formatted": formatted or _format_token_count(tokens),
+    }
+
+
 def _dashboard_status_payload(
     app_rows: list[dict[str, Any]], site_rows: list[dict[str, Any]]
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -971,11 +1009,12 @@ async def dashboard(
     ]
     if missing:
         asyncio.create_task(check_apps(missing))
-    (summary, app_statuses, site_statuses), server, tailscale, metrics = await asyncio.gather(
+    (summary, app_statuses, site_statuses), server, tailscale, metrics, freellm_usage = await asyncio.gather(
         asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
         asyncio.to_thread(collect_server_info, refresh),
         asyncio.to_thread(get_tailscale_info),
         asyncio.to_thread(metrics_series, 24),
+        asyncio.to_thread(read_freellm_usage),
     )
     return {
         "server": server,
@@ -986,7 +1025,13 @@ async def dashboard(
         "website_statuses": site_statuses,
         "tailscale": tailscale,
         "metrics": metrics,
+        "freellm_usage": freellm_usage,
     }
+
+
+@app.get("/api/freellm-usage")
+def get_freellm_usage(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
+    return read_freellm_usage()
 
 
 @app.get("/api/apps")

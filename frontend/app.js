@@ -182,6 +182,24 @@ function applyTemperature(info) {
   }
 }
 
+function applyFreellmUsage(usage) {
+  const available = Boolean(usage && usage.available);
+  const badge = document.getElementById("stat-freellm-month");
+  if (badge) {
+    badge.textContent = available && usage.month ? usage.month : "";
+    badge.hidden = !(available && usage.month);
+  }
+  setText("stat-freellm", available ? `${usage.formatted} used` : "Not Available");
+  const detail = document.getElementById("stat-freellm-detail");
+  if (detail) {
+    detail.textContent = available
+      ? `${usage.tokens} tokens · ${usage.requests} reqs`
+      : "Usage data unavailable.";
+  }
+  const card = document.getElementById("stat-freellm-card");
+  if (card) card.classList.toggle("card-unknown", !available);
+}
+
 function applyServerInfo(info) {
   if (!info) return;
   setText("dashboard-name", info.dashboard_name);
@@ -1390,6 +1408,7 @@ async function loadDashboard(refresh = false) {
     applyServerInfo(data.server);
     applySummary(data.summary);
     applyMetrics(data.metrics);
+    applyFreellmUsage(data.freellm_usage);
     renderCards("app-grid", data.apps || [], data.statuses || [], "No applications registered yet.", "Open Application");
     renderCards("website-grid", data.websites || [], data.website_statuses || [], "No personal websites registered yet.", "Open Website");
     bluetoothState = data.server?.bluetooth || null;
