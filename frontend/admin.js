@@ -107,29 +107,36 @@ function renderTable(targetId, items, kind) {
     .join("");
   body.innerHTML = (items || []).map((entry) => `
     <tr class="${entry.visible ? "" : "is-hidden"}">
-      <td><strong>${escapeHtml(entry.name)}</strong><br><span class="muted">${escapeHtml(entry.description || "")}</span></td>
-      <td>${escapeHtml(entry.url)}</td>
-      <td>${escapeHtml(entry.health_method)} ${escapeHtml(entry.health_url || "")}<br><span class="muted">${entry.monitoring_enabled ? "Monitoring on" : "Monitoring off"}</span></td>
-      ${isApp ? `<td>
-        <select class="run-command" data-run-select="${entry.id}" ${hasCommands ? "" : "disabled"}>
-          <option value="">${hasCommands ? "Select command…" : "No saved commands"}</option>
-          ${commandOptions}
-        </select>
-      </td>
-      <td><button class="btn" data-run="${entry.id}" type="button" ${hasCommands ? "" : "disabled"}>RUN</button></td>` : ""}
       <td>
-        <label class="visibility-toggle">
-          <input type="checkbox" data-kind="${kind}" data-visible="${entry.id}" ${entry.visible ? "checked" : ""}>
-          ${entry.visible ? "Shown" : "Hidden"}
-        </label>
+        <strong>${escapeHtml(entry.name)}</strong>
+        <span class="muted cell-sub">${escapeHtml(entry.description || "")}</span>
+        <span class="cell-url">${escapeHtml(entry.url)}</span>
       </td>
-      <td>${entry.display_order}</td>
+      <td class="cell-health">${escapeHtml(entry.health_method)} ${escapeHtml(entry.health_url || "")}<br><span class="muted">${entry.monitoring_enabled ? "Monitoring on" : "Monitoring off"}</span></td>
+      ${isApp ? `<td>
+        <div class="cell-stack">
+          <select class="run-command" data-run-select="${entry.id}" ${hasCommands ? "" : "disabled"}>
+            <option value="">${hasCommands ? "Select command…" : "No saved commands"}</option>
+            ${commandOptions}
+          </select>
+          <button class="btn" data-run="${entry.id}" type="button" ${hasCommands ? "" : "disabled"}>RUN</button>
+        </div>
+      </td>` : ""}
+      <td>
+        <div class="cell-stack">
+          <label class="visibility-toggle">
+            <input type="checkbox" data-kind="${kind}" data-visible="${entry.id}" ${entry.visible ? "checked" : ""}>
+            ${entry.visible ? "Shown" : "Hidden"}
+          </label>
+          <span class="muted cell-order">Order ${entry.display_order}</span>
+        </div>
+      </td>
       <td class="actions">
         <button class="btn secondary" data-kind="${kind}" data-edit="${entry.id}">Edit</button>
         <button class="btn danger" data-kind="${kind}" data-delete="${entry.id}">Delete</button>
       </td>
     </tr>
-  `).join("") || `<tr><td colspan="${isApp ? 8 : 6}" class="muted">No ${kind === "website" ? "websites" : "applications"} yet.</td></tr>`;
+  `).join("") || `<tr><td colspan="${isApp ? 5 : 4}" class="muted">No ${kind === "website" ? "websites" : "applications"} yet.</td></tr>`;
 }
 
 async function loadAdminLists() {

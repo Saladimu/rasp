@@ -1138,6 +1138,7 @@ html[data-theme="light"] .stat.temp-unknown {
 
 .admin-section-body {
   padding: 0 16px 16px;
+  overflow-x: auto;
 }
 
 .admin-section.is-collapsed .admin-section-body {
@@ -1772,6 +1773,7 @@ input, textarea, select {
    generic .actions flex layout collapses the column and wraps the buttons. */
 .table td.actions {
   display: table-cell;
+  width: 1%;
   white-space: nowrap;
 }
 
@@ -1781,6 +1783,38 @@ input, textarea, select {
 
 .table td.actions .btn:last-child {
   margin-right: 0;
+}
+
+.cell-sub,
+.cell-url,
+.cell-order {
+  display: block;
+  margin-top: 4px;
+}
+
+.cell-url,
+.cell-order {
+  font-size: 0.82rem;
+}
+
+.cell-url {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.cell-health {
+  overflow-wrap: anywhere;
+}
+
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.cell-stack .run-command {
+  width: 100%;
 }
 
 .visibility-toggle {
