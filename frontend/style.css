@@ -1768,6 +1768,21 @@ input, textarea, select {
   opacity: 0.55;
 }
 
+/* Keep action cells as table cells so Edit/Delete stay side by side; the
+   generic .actions flex layout collapses the column and wraps the buttons. */
+.table td.actions {
+  display: table-cell;
+  white-space: nowrap;
+}
+
+.table td.actions .btn {
+  margin-right: 8px;
+}
+
+.table td.actions .btn:last-child {
+  margin-right: 0;
+}
+
 .visibility-toggle {
   display: inline-flex;
   align-items: center;
@@ -1798,14 +1813,6 @@ input, textarea, select {
 
 .recipient-map .table {
   margin-top: 10px;
-}
-
-.recipient-map .table td.actions {
-  flex-wrap: wrap;
-}
-
-.recipient-map .table td.actions .btn {
-  white-space: nowrap;
 }
 
 #reminder-date-input {
