@@ -161,6 +161,11 @@ Settings live in `backend/config.py` and are loaded from `.env`
   powers the dashboard FreeLLMAPI Usage card (`freellm_usage` in
   `/api/dashboard`, plus `/api/freellm-usage`). Missing or invalid JSON yields
   `{"available": false}`; the card then shows as unavailable.
+- `DATA_DIR/instabox_status.json` is refreshed by a host cron on `rasp2` and
+  powers the dashboard InstaBox (rasp2) Status section (`instabox` in
+  `/api/dashboard`, plus `/api/instabox-status`). It reports `cpu_percent`,
+  `memory`, `disk_root`, and `disk_data` usage. Missing or invalid JSON yields
+  `{"available": false}` and the cards show as unavailable.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
 - `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from

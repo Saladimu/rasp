@@ -1155,6 +1155,58 @@ html[data-theme="light"] .stat.temp-unknown {
   gap: 16px;
 }
 
+.instabox-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.card.instabox-card {
+  min-height: 0;
+  padding: 16px;
+}
+
+.card.instabox-card h2 {
+  margin: 12px 0 0;
+  font-size: 1rem;
+}
+
+.instabox-value {
+  display: block;
+  margin-top: 8px;
+  font-size: 1.5rem;
+}
+
+.card.instabox-card .instabox-detail {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  flex: 0 0 auto;
+}
+
+.instabox-bar {
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  overflow: hidden;
+}
+
+.instabox-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--online);
+  transition: width 0.25s ease;
+}
+
+.instabox-warn { border-color: rgba(250, 204, 21, 0.38); }
+.instabox-offline { border-color: rgba(248, 113, 113, 0.38); }
+.instabox-warn .instabox-bar-fill { background: var(--warning); }
+.instabox-offline .instabox-bar-fill { background: var(--offline); }
+.instabox-unknown .instabox-bar-fill { background: var(--unknown); }
+
+.dot.warn { background: var(--warning); box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.16); }
+
 .card {
   padding: 20px;
   border-radius: 20px;

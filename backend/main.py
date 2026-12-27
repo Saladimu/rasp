@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -104,6 +105,7 @@ from .ssrf import (
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 ICON_DIR = DATA_DIR / "icons"
 FREELLM_USAGE_PATH = DATA_DIR / "freellm_usage.json"
+INSTABOX_STATUS_PATH = DATA_DIR / "instabox_status.json"
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
@@ -980,6 +982,51 @@ def read_freellm_usage() -> dict[str, Any]:
     }
 
 
+def _instabox_number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return round(number, 2)
+
+
+def _instabox_usage(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    used = _instabox_number(value.get("used_gb"))
+    total = _instabox_number(value.get("total_gb"))
+    if used is None or total is None or total <= 0:
+        return None
+    percent = _instabox_number(value.get("percent"))
+    if percent is None:
+        percent = round(min(used / total * 100, 100), 2)
+    return {
+        "used_gb": used,
+        "total_gb": total,
+        "percent": min(percent, 100),
+    }
+
+
+def read_instabox_status() -> dict[str, Any]:
+    try:
+        payload = json.loads(INSTABOX_STATUS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"available": False}
+    if not isinstance(payload, dict) or payload.get("available") is not True:
+        return {"available": False}
+    updated_at = payload.get("updated_at")
+    updated_at = updated_at.strip() if isinstance(updated_at, str) else ""
+    return {
+        "available": True,
+        "updated_at": updated_at,
+        "cpu_percent": _instabox_number(payload.get("cpu_percent")),
+        "memory": _instabox_usage(payload.get("memory")),
+        "disk_root": _instabox_usage(payload.get("disk_root")),
+        "disk_data": _instabox_usage(payload.get("disk_data")),
+    }
+
+
 def _dashboard_status_payload(
     app_rows: list[dict[str, Any]], site_rows: list[dict[str, Any]]
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1009,12 +1056,20 @@ async def dashboard(
     ]
     if missing:
         asyncio.create_task(check_apps(missing))
-    (summary, app_statuses, site_statuses), server, tailscale, metrics, freellm_usage = await asyncio.gather(
+    (
+        (summary, app_statuses, site_statuses),
+        server,
+        tailscale,
+        metrics,
+        freellm_usage,
+        instabox,
+    ) = await asyncio.gather(
         asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
         asyncio.to_thread(collect_server_info, refresh),
         asyncio.to_thread(get_tailscale_info),
         asyncio.to_thread(metrics_series, 24),
         asyncio.to_thread(read_freellm_usage),
+        asyncio.to_thread(read_instabox_status),
     )
     return {
         "server": server,
@@ -1026,12 +1081,18 @@ async def dashboard(
         "tailscale": tailscale,
         "metrics": metrics,
         "freellm_usage": freellm_usage,
+        "instabox": instabox,
     }
 
 
 @app.get("/api/freellm-usage")
 def get_freellm_usage(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
     return read_freellm_usage()
+
+
+@app.get("/api/instabox-status")
+def get_instabox_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
+    return read_instabox_status()
 
 
 @app.get("/api/apps")

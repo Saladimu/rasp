@@ -203,6 +203,76 @@ function applyFreellmUsage(usage) {
   }
 }
 
+function instaboxPercent(value) {
+  if (value == null || value === "") return null;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(0, Math.min(100, num));
+}
+
+function instaboxGb(value) {
+  if (value == null || value === "") return "—";
+  const num = Number(value);
+  return Number.isFinite(num) ? `${num.toFixed(1)} GB` : "—";
+}
+
+function instaboxTone(percent) {
+  if (percent == null) return "unknown";
+  if (percent >= 90) return "offline";
+  if (percent >= 75) return "warn";
+  return "online";
+}
+
+function instaboxCardHtml(title, icon, percent, detail) {
+  const tone = instaboxTone(percent);
+  const value = percent == null ? "Not Available" : `${percent.toFixed(1)}%`;
+  const state = tone === "unknown" ? "Unknown" : tone === "online" ? "Healthy" : tone === "warn" ? "Elevated" : "Critical";
+  const width = percent == null ? 0 : percent;
+  return `
+    <article class="card instabox-card instabox-${tone}">
+      <div class="card-head">
+        <div class="icon-wrap">${iconMarkup(icon)}</div>
+        <div class="status"><span class="dot ${tone}"></span>${state}</div>
+      </div>
+      <h2>${escapeHtml(title)}</h2>
+      <strong class="instabox-value">${value}</strong>
+      <p class="instabox-detail">${escapeHtml(detail)}</p>
+      <div class="instabox-bar" role="img" aria-label="${escapeAttr(title)} usage ${value}">
+        <span class="instabox-bar-fill" style="width:${width}%"></span>
+      </div>
+    </article>
+  `;
+}
+
+function renderInstaboxStatus(status) {
+  const grid = document.getElementById("instabox-grid");
+  if (!grid) return;
+  const available = Boolean(status && status.available);
+  const data = available ? status : {};
+  const cpu = instaboxPercent(data.cpu_percent);
+  const memory = data.memory || null;
+  const diskRoot = data.disk_root || null;
+  const diskData = data.disk_data || null;
+  const usageDetail = (usage, emptyText) => {
+    if (!usage) return emptyText;
+    return `${instaboxGb(usage.used_gb)} / ${instaboxGb(usage.total_gb)} used`;
+  };
+  const html = [
+    instaboxCardHtml("CPU", "cpu", cpu, cpu == null ? "CPU data unavailable." : "Current processor load"),
+    instaboxCardHtml("Memory", "memory-stick", instaboxPercent(memory?.percent), usageDetail(memory, "Memory data unavailable.")),
+    instaboxCardHtml("Root Storage (/)", "hard-drive", instaboxPercent(diskRoot?.percent), usageDetail(diskRoot, "Root storage data unavailable.")),
+    instaboxCardHtml("Data Storage (/data)", "database", instaboxPercent(diskData?.percent), usageDetail(diskData, "Data storage data unavailable.")),
+  ].join("");
+  commitMarkup(grid, html);
+  const updated = document.getElementById("instabox-updated");
+  if (updated) {
+    const stamp = data.updated_at ? formatTime(data.updated_at) : "";
+    updated.textContent = available
+      ? (stamp ? `InstaBox node metrics · updated ${stamp}` : "CPU, memory, and storage reported by the InstaBox node.")
+      : "InstaBox metrics unavailable.";
+  }
+}
+
 function applyServerInfo(info) {
   if (!info) return;
   setText("dashboard-name", info.dashboard_name);
@@ -1412,6 +1482,7 @@ async function loadDashboard(refresh = false) {
     applySummary(data.summary);
     applyMetrics(data.metrics);
     applyFreellmUsage(data.freellm_usage);
+    renderInstaboxStatus(data.instabox);
     renderCards("app-grid", data.apps || [], data.statuses || [], "No applications registered yet.", "Open Application");
     renderCards("website-grid", data.websites || [], data.website_statuses || [], "No personal websites registered yet.", "Open Website");
     bluetoothState = data.server?.bluetooth || null;

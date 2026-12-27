@@ -11,7 +11,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=54">
+  <link rel="stylesheet" href="/static/style.css?v=55">
 </head>
 <body>
   <div class="auth-gate" id="user-login-gate">
@@ -71,6 +71,19 @@
       <div class="stat" id="stat-power-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="zap" aria-hidden="true"></div><span>Power Delivery</span></div><strong id="stat-power">Not Available</strong><em id="stat-power-detail"></em><small class="stat-latched" id="stat-power-latched" hidden>Latched in firmware until reboot.</small><div class="stat-alert" id="stat-power-alert" role="alert" hidden></div></div>
       <div class="stat"><div class="stat-head"><div class="stat-icon" data-stat-icon="clock" aria-hidden="true"></div><span>Uptime</span></div><strong id="stat-uptime">Not Available</strong></div>
       <div class="stat" id="stat-freellm-card"><div class="stat-head"><div class="stat-icon" data-stat-icon="brain" aria-hidden="true"></div><span>FreeLLMAPI Usage (Instabox)</span><span class="stat-badge" id="stat-freellm-month" hidden></span></div><strong id="stat-freellm">Not Available</strong><em id="stat-freellm-detail"></em></div>
+    </section>
+
+    <div class="toolbar submenu" id="instabox-toolbar">
+      <div>
+        <h2 class="section-title">InstaBox (rasp2) Status</h2>
+        <p class="muted" id="instabox-updated">CPU, memory, and storage reported by the InstaBox node.</p>
+      </div>
+    </div>
+    <section class="grid instabox-grid" id="instabox-grid">
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
+      <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
     </section>
 
     <div class="toolbar" id="usb-toolbar">
@@ -138,6 +151,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=42"></script>
+  <script src="/static/app.js?v=43"></script>
 </body>
 </html>

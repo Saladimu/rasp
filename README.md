@@ -133,6 +133,8 @@ Dashboard (dashboard user session or admin session required):
 - `GET /api/websites/status`
 - `GET /api/server-info`
 - `GET /api/metrics/history?hours=24`
+- `GET /api/freellm-usage`
+- `GET /api/instabox-status`
 - `GET /api/user/session`
 - `POST /api/user/login`
 - `POST /api/user/logout`
