@@ -1,7 +1,7 @@
-const CACHE_NAME = "home-server-v59";
+const CACHE_NAME = "home-server-v60";
 const PRECACHE = [
   "/",
-  "/static/style.css?v=56",
+  "/static/style.css?v=57",
   "/static/app.js?v=44",
   "/static/favicon.svg",
 ];

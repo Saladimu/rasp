@@ -69,6 +69,8 @@ class DashboardUserPayload(BaseModel):
     email: str = Field(min_length=1, max_length=254)
     username: str = Field(min_length=1, max_length=80)
     pin: Optional[str] = Field(default=None, max_length=8)
+    note: Optional[str] = Field(default=None, max_length=500)
+    description: Optional[str] = Field(default=None, max_length=500)
 
     @field_validator("email")
     @classmethod

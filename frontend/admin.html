@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=56">
+  <link rel="stylesheet" href="/static/style.css?v=57">
 </head>
 <body>
   <div class="shell">
@@ -153,6 +153,14 @@
                 <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" minlength="4" maxlength="8" placeholder="4 to 8 digits" autocomplete="new-password" required>
                 <span class="muted" id="user-pin-hint">PIN must be 4 to 8 digits.</span>
               </label>
+              <div class="row">
+                <label>Note
+                  <input name="note" type="text" maxlength="500" placeholder="Optional short note" autocomplete="off">
+                </label>
+                <label>Description
+                  <input name="description" type="text" maxlength="500" placeholder="Optional description" autocomplete="off">
+                </label>
+              </div>
               <div class="actions">
                 <button class="btn" id="user-submit" type="submit">Add User</button>
                 <button class="btn secondary hidden" id="user-cancel" type="button">Cancel</button>
@@ -162,6 +170,8 @@
                   <tr>
                     <th>Email</th>
                     <th>Username</th>
+                    <th>Note</th>
+                    <th>Description</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -589,6 +599,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=29"></script>
+  <script src="/static/admin.js?v=30"></script>
 </body>
 </html>

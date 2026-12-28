@@ -211,6 +211,11 @@ def init_db() -> None:
         }
         if "recipient" not in reminder_columns:
             conn.execute("ALTER TABLE reminders ADD COLUMN recipient TEXT")
+        user_columns = {row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "note" not in user_columns:
+            conn.execute("ALTER TABLE users ADD COLUMN note TEXT DEFAULT ''")
+        if "description" not in user_columns:
+            conn.execute("ALTER TABLE users ADD COLUMN description TEXT DEFAULT ''")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_apps_kind_order ON apps(kind, display_order, id)"
         )

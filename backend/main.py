@@ -180,7 +180,7 @@ def fetch_dashboard_users() -> list[dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute(
             """
-            SELECT id, email, username, created_at, updated_at
+            SELECT id, email, username, note, description, created_at, updated_at
             FROM users
             ORDER BY username COLLATE NOCASE, id
             """
@@ -191,7 +191,7 @@ def fetch_dashboard_users() -> list[dict[str, Any]]:
 def fetch_dashboard_user_row(conn, user_id: int) -> dict[str, Any] | None:
     row = conn.execute(
         """
-        SELECT id, email, username, created_at, updated_at
+        SELECT id, email, username, note, description, created_at, updated_at
         FROM users
         WHERE id = ?
         """,
@@ -1777,8 +1777,14 @@ def create_dashboard_user(
             raise HTTPException(status_code=409, detail="A user with that email already exists.")
         try:
             cursor = conn.execute(
-                "INSERT INTO users (email, username, pin_hash) VALUES (?, ?, ?)",
-                (payload.email, payload.username, hash_password(payload.pin)),
+                "INSERT INTO users (email, username, pin_hash, note, description) VALUES (?, ?, ?, ?, ?)",
+                (
+                    payload.email,
+                    payload.username,
+                    hash_password(payload.pin),
+                    (payload.note or "").strip(),
+                    (payload.description or "").strip(),
+                ),
             )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(
@@ -1804,23 +1810,25 @@ def update_dashboard_user(
         if duplicate:
             raise HTTPException(status_code=409, detail="A user with that email already exists.")
         try:
+            note = (payload.note or "").strip()
+            description = (payload.description or "").strip()
             if payload.pin:
                 conn.execute(
                     """
                     UPDATE users
-                    SET email = ?, username = ?, pin_hash = ?, updated_at = datetime('now')
+                    SET email = ?, username = ?, pin_hash = ?, note = ?, description = ?, updated_at = datetime('now')
                     WHERE id = ?
                     """,
-                    (payload.email, payload.username, hash_password(payload.pin), user_id),
+                    (payload.email, payload.username, hash_password(payload.pin), note, description, user_id),
                 )
             else:
                 conn.execute(
                     """
                     UPDATE users
-                    SET email = ?, username = ?, updated_at = datetime('now')
+                    SET email = ?, username = ?, note = ?, description = ?, updated_at = datetime('now')
                     WHERE id = ?
                     """,
-                    (payload.email, payload.username, user_id),
+                    (payload.email, payload.username, note, description, user_id),
                 )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(

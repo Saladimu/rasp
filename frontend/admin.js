@@ -175,12 +175,14 @@ function renderUsers() {
     <tr>
       <td>${escapeHtml(user.email)}</td>
       <td>${escapeHtml(user.username)}</td>
+      <td class="text-wrap">${user.note ? escapeHtml(user.note) : '<span class="muted">—</span>'}</td>
+      <td class="text-wrap">${user.description ? escapeHtml(user.description) : '<span class="muted">—</span>'}</td>
       <td class="actions">
         <button class="btn secondary" data-edit-user="${user.id}" type="button">Edit</button>
         <button class="btn danger" data-delete-user="${user.id}" type="button">Delete</button>
       </td>
     </tr>
-  `).join("") || `<tr><td colspan="3" class="muted">No dashboard users yet.</td></tr>`;
+  `).join("") || `<tr><td colspan="5" class="muted">No dashboard users yet.</td></tr>`;
 }
 
 async function loadUsers() {
@@ -195,6 +197,8 @@ function resetUserForm() {
   form.email.value = "";
   form.username.value = "";
   form.pin.value = "";
+  form.note.value = "";
+  form.description.value = "";
   form.pin.required = true;
   form.pin.placeholder = "4 to 8 digits";
   document.getElementById("user-submit").textContent = "Add User";
@@ -206,6 +210,8 @@ function editUser(user) {
   form.id.value = user.id;
   form.email.value = user.email || "";
   form.username.value = user.username || "";
+  form.note.value = user.note || "";
+  form.description.value = user.description || "";
   form.pin.value = "";
   form.pin.required = false;
   form.pin.placeholder = "Leave blank to keep current PIN";
@@ -1269,7 +1275,12 @@ document.getElementById("user-form").addEventListener("submit", async (event) =>
   event.preventDefault();
   const form = event.currentTarget;
   const editing = Boolean(form.id.value);
-  const payload = { email: form.email.value, username: form.username.value };
+  const payload = {
+    email: form.email.value,
+    username: form.username.value,
+    note: form.note.value.trim() || null,
+    description: form.description.value.trim() || null,
+  };
   const pin = form.pin.value.trim();
   if (pin) payload.pin = pin;
   try {
