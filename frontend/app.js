@@ -296,46 +296,44 @@ function applyServerInfo(info) {
   document.getElementById("server-dot").className = "dot online";
 }
 
-const THEME_ICONS = {
-  dark: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-  light: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 14.3A8.5 8.5 0 1 1 9.7 3 7 7 0 0 0 21 14.3z"/></svg>'
-};
+const THEMES = ["dark", "light", "terminal", "blueprint"];
 
 function currentTheme() {
-  return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  return document.documentElement.getAttribute("data-theme") || "dark";
 }
 
-function applyTheme(theme, toggle) {
-  const next = theme === "light" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
+async function fetchTheme() {
+  try {
+    const res = await fetch("/api/settings");
+    const data = await res.json();
+    return THEMES.includes(data.ui_theme) ? data.ui_theme : "dark";
+  } catch (_e) {
+    return "dark";
+  }
+}
+
+async function saveTheme(theme) {
+  try {
+    await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...await csrfHeader() },
+      body: JSON.stringify({ ui_theme: theme }),
+    });
+  } catch (_e) {}
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", next === "light" ? "#eef3fb" : "#0b1220");
-  try {
-    localStorage.setItem("theme", next);
-  } catch (_err) {}
-  if (toggle) {
-    toggle.innerHTML = THEME_ICONS[next];
-    toggle.setAttribute("aria-label", next === "dark" ? "Switch to light theme" : "Switch to dark theme");
-    toggle.setAttribute("title", next === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  if (meta) {
+    const colors = { dark: "#0b1220", light: "#eef3fb", terminal: "#1d2021", blueprint: "#090d16" };
+    meta.setAttribute("content", colors[theme] || "#0b1220");
   }
 }
 
-function initTheme() {
-  const toggle = document.getElementById("theme-toggle");
-  if (!toggle) return;
-  let saved = "";
-  try {
-    saved = localStorage.getItem("theme") || "";
-  } catch (_err) {
-    saved = "";
-  }
-  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(saved || (prefersDark ? "dark" : "light"), toggle);
-  toggle.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    applyTheme(currentTheme() === "dark" ? "light" : "dark", toggle);
-  });
+async function initTheme() {
+  const theme = await fetchTheme();
+  applyTheme(theme);
 }
 
 function applySummary(summary) {

@@ -59,6 +59,66 @@ html[data-theme="light"] {
   --glow-2: rgba(37, 99, 235, 0.12);
 }
 
+html[data-theme="terminal"] {
+  --bg: #1d2021;
+  --bg-elevated: #282828;
+  --bg-card: rgba(40, 40, 40, 0.9);
+  --bg-soft: #32302f;
+  --line: rgba(168, 153, 132, 0.2);
+  --text: #ebdbb2;
+  --muted: #a89984;
+  --accent: #fabd2f;
+  --accent-2: #83a598;
+  --online: #b8bb26;
+  --offline: #fb4934;
+  --unknown: #928374;
+  --danger: #fb4934;
+  --warning: #fe8019;
+  --metric-swap: #d3869b;
+  --warning-bg: linear-gradient(160deg, rgba(254, 128, 25, 0.2), rgba(250, 189, 47, 0.1));
+  --warning-line: rgba(254, 128, 25, 0.5);
+  --bt-on-bg: linear-gradient(160deg, rgba(184, 187, 38, 0.18), rgba(142, 192, 124, 0.08));
+  --bt-on-line: rgba(184, 187, 38, 0.45);
+  --bt-off-bg: linear-gradient(160deg, rgba(251, 73, 52, 0.18), rgba(204, 36, 29, 0.08));
+  --bt-off-line: rgba(251, 73, 52, 0.45);
+  --shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  --surface: rgba(50, 48, 47, 0.85);
+  --surface-strong: rgba(60, 56, 54, 0.9);
+  --input-bg: #282828;
+  --glow-1: rgba(250, 189, 47, 0.08);
+  --glow-2: rgba(131, 165, 152, 0.08);
+}
+
+html[data-theme="blueprint"] {
+  --bg: #090d16;
+  --bg-elevated: #0f172a;
+  --bg-card: rgba(15, 23, 42, 0.88);
+  --bg-soft: #1e293b;
+  --line: rgba(56, 189, 248, 0.2);
+  --text: #f0fdf4;
+  --muted: #93c5fd;
+  --accent: #38bdf8;
+  --accent-2: #818cf8;
+  --online: #4ade80;
+  --offline: #f87171;
+  --unknown: #64748b;
+  --danger: #f87171;
+  --warning: #facc15;
+  --metric-swap: #c084fc;
+  --warning-bg: linear-gradient(160deg, rgba(250, 204, 21, 0.2), rgba(56, 189, 248, 0.1));
+  --warning-line: rgba(250, 204, 21, 0.5);
+  --bt-on-bg: linear-gradient(160deg, rgba(74, 222, 128, 0.18), rgba(56, 189, 248, 0.08));
+  --bt-on-line: rgba(74, 222, 128, 0.45);
+  --bt-off-bg: linear-gradient(160deg, rgba(248, 113, 113, 0.18), rgba(239, 68, 68, 0.08));
+  --bt-off-line: rgba(248, 113, 113, 0.45);
+  --shadow: 0 24px 60px rgba(3, 7, 18, 0.6);
+  --surface: rgba(15, 23, 42, 0.78);
+  --surface-strong: rgba(30, 41, 59, 0.85);
+  --input-bg: #0b1329;
+  --glow-1: rgba(56, 189, 248, 0.15);
+  --glow-2: rgba(129, 140, 248, 0.15);
+}
+
 * {
   box-sizing: border-box;
 }

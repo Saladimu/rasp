@@ -1131,6 +1131,27 @@ def server_info(
     return collect_server_info(refresh)
 
 
+@app.get("/api/settings")
+def get_settings(_: str = Depends(require_admin)) -> dict[str, Any]:
+    with db_session() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'ui_theme'").fetchone()
+    theme = row["value"] if row else settings.ui_theme
+    return {"ui_theme": theme}
+
+
+@app.post("/api/settings")
+def update_settings(payload: dict[str, Any], _: str = Depends(require_admin)) -> dict[str, Any]:
+    theme = payload.get("ui_theme", "dark")
+    if theme not in ["dark", "light", "terminal", "blueprint"]:
+        raise HTTPException(status_code=400, detail="Invalid theme")
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES('ui_theme', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (theme,),
+        )
+    return {"ok": True, "ui_theme": theme}
+
+
 @app.get("/api/metrics/history")
 def metrics_history(
     hours: int = 24,

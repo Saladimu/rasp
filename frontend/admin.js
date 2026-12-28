@@ -919,6 +919,28 @@ document.getElementById("logout-btn").addEventListener("click", async () => {
   window.location.reload();
 });
 
+document.getElementById("theme-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  setAlert("theme-error", "");
+  setAlert("theme-ok", "");
+  const theme = document.getElementById("theme-select").value;
+  try {
+    await api("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({ ui_theme: theme }),
+    });
+    applyTheme(theme);
+    setAlert("theme-ok", "Theme saved!");
+  } catch (err) {
+    setAlert("theme-error", err.message);
+  }
+});
+
+const themeSelect = document.getElementById("theme-select");
+api("/api/settings").then((data) => {
+  themeSelect.value = data.ui_theme;
+}).catch(() => {});
+
 document.getElementById("add-btn").addEventListener("click", () => openModal(null, "application"));
 document.getElementById("add-website-btn").addEventListener("click", () => openModal(null, "website"));
 document.getElementById("cancel-btn").addEventListener("click", closeModal);
@@ -2050,14 +2072,14 @@ const THEME_ICONS = {
 };
 
 function applyTheme(theme, toggle) {
-  const next = theme === "light" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
+  document.documentElement.setAttribute("data-theme", theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", next === "light" ? "#eef3fb" : "#0b1220");
-  try {
-    localStorage.setItem("theme", next);
-  } catch (_err) {}
+  if (meta) {
+    const colors = { dark: "#0b1220", light: "#eef3fb", terminal: "#1d2021", blueprint: "#090d16" };
+    meta.setAttribute("content", colors[theme] || "#0b1220");
+  }
   if (toggle) {
+    const next = theme === "dark" ? "light" : "dark";
     toggle.innerHTML = THEME_ICONS[next];
     toggle.setAttribute("aria-label", next === "dark" ? "Switch to light theme" : "Switch to dark theme");
     toggle.setAttribute("title", next === "dark" ? "Switch to light theme" : "Switch to dark theme");
@@ -2066,18 +2088,20 @@ function applyTheme(theme, toggle) {
 
 const adminThemeToggle = document.getElementById("theme-toggle");
 if (adminThemeToggle) {
-  let saved = "";
-  try {
-    saved = localStorage.getItem("theme") || "";
-  } catch (_err) {
-    saved = "";
-  }
-  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(saved || (prefersDark ? "dark" : "light"), adminThemeToggle);
+  api("/api/settings").then((data) => {
+    applyTheme(data.ui_theme || "dark", adminThemeToggle);
+  }).catch(() => {
+    applyTheme("dark", adminThemeToggle);
+  });
   adminThemeToggle.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    const current = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
-    applyTheme(current === "dark" ? "light" : "dark", adminThemeToggle);
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    const next = current === "dark" ? "light" : "dark";
+    applyTheme(next, adminThemeToggle);
+    api("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({ ui_theme: next }),
+    }).catch(() => {});
   });
 }

@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     alert_quiet_start: str = ""
     alert_quiet_end: str = ""
     alert_timezone: str = "UTC"
+    ui_theme: str = "dark"
 
 
 settings = Settings()

@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1220">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=54">
+  <link rel="stylesheet" href="/static/style.css?v=56">
 </head>
 <body>
   <div class="shell">
@@ -42,6 +42,35 @@
       </header>
 
       <div class="admin-wrap">
+        <section class="admin-section" data-section="themes">
+          <div class="admin-section-head">
+            <button class="section-toggle" type="button" aria-expanded="true">
+              <span class="chevron" aria-hidden="true"></span>
+              <span>
+                <span class="section-title">UI Theme</span>
+                <span class="muted">Choose a visual style for the dashboard.</span>
+              </span>
+            </button>
+          </div>
+          <div class="admin-section-body">
+            <form class="form alert-form" id="theme-form">
+              <div class="alert" id="theme-error"></div>
+              <div class="alert success" id="theme-ok"></div>
+              <label>Current Theme
+                <select id="theme-select" name="ui_theme">
+                  <option value="dark">Dark (Default)</option>
+                  <option value="light">Light</option>
+                  <option value="terminal">Terminal (Retro)</option>
+                  <option value="blueprint">Blueprint (Schematic)</option>
+                </select>
+              </label>
+              <div class="actions">
+                <button class="btn" id="theme-submit" type="submit">Save Theme</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
         <section class="admin-section" data-section="applications">
           <div class="admin-section-head">
             <button class="section-toggle" type="button" aria-expanded="true">
@@ -560,6 +589,6 @@
       </form>
     </div>
   </div>
-  <script src="/static/admin.js?v=28"></script>
+  <script src="/static/admin.js?v=29"></script>
 </body>
 </html>
