@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     freellmapi_url: str = "http://127.0.0.1:8082"
     telegram_bot_url: str = "http://127.0.0.1:8083"
     personal_website_url: str = "https://saladimu.my.id"
-    nextcloud_url: str = "https://nextcloud.saladimu.my.id/status.php"
+    nextcloud_url: str = "https://instabox-rasp2nc.tail2286f0.ts.net/status.php"
     alert_enabled: bool = False
     alert_telegram_bot_token: str = ""
     alert_telegram_chat_id: str = ""

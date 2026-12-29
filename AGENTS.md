@@ -172,8 +172,11 @@ Settings live in `backend/config.py` and are loaded from `.env`
   `/api/instabox-rasp2nc-status`). It shares the same schema as
   `instabox_status.json` and additionally feeds the Nextcloud health card.
 - `GET /api/nextcloud-status` probes `settings.nextcloud_url` (default
-  `https://nextcloud.saladimu.my.id/status.php`) through `validate_health_target`
-  / `check_http` with SSRF allowlist, reporting online/offline and latency.
+  `https://instabox-rasp2nc.tail2286f0.ts.net/status.php`) through
+  `validate_health_target` / `check_http` with SSRF allowlist, reporting
+  online/offline and latency. When validation fails (unresolvable host, private
+  resolved address, empty URL) the endpoint returns `{"available": false}` with
+  a `message`, and the dashboard card shows that message under `Unknown`.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
 - `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from

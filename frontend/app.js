@@ -292,7 +292,7 @@ function renderInstaboxRasp2ncStatus(status, nextcloud) {
   const ncLatency = nextcloud?.latency_ms != null ? `${nextcloud.latency_ms} ms` : "";
   const ncTone = !ncAvailable ? "unknown" : ncOnline ? "online" : "offline";
   const ncState = !ncAvailable ? "Unknown" : ncOnline ? "Online" : "Offline";
-  const ncDetail = !ncAvailable ? "Nextcloud status unavailable." : (ncOnline ? `Nextcloud active${ncLatency ? " · " + ncLatency : ""}` : (nextcloud.message || "Nextcloud offline"));
+  const ncDetail = !ncAvailable ? (nextcloud?.message || "Nextcloud status unavailable.") : (ncOnline ? `Nextcloud active${ncLatency ? " · " + ncLatency : ""}` : (nextcloud.message || "Nextcloud offline"));
 
   const nextcloudCardHtml = `
     <article class="card instabox-card instabox-${ncTone}">
