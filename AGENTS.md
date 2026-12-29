@@ -166,6 +166,14 @@ Settings live in `backend/config.py` and are loaded from `.env`
   `/api/dashboard`, plus `/api/instabox-status`). It reports `cpu_percent`,
   `memory`, `disk_root`, and `disk_data` usage. Missing or invalid JSON yields
   `{"available": false}` and the cards show as unavailable.
+- `DATA_DIR/instabox_rasp2nc_status.json` is refreshed by `/home/pi/rasp2nc.sh`
+  every 5 minutes on `rasp` and powers the dashboard InstaBox (rasp2nc) Status
+  section (`instabox_rasp2nc` in `/api/dashboard`, plus
+  `/api/instabox-rasp2nc-status`). It shares the same schema as
+  `instabox_status.json` and additionally feeds the Nextcloud health card.
+- `GET /api/nextcloud-status` probes `settings.nextcloud_url` (default
+  `https://nextcloud.saladimu.my.id/status.php`) through `validate_health_target`
+  / `check_http` with SSRF allowlist, reporting online/offline and latency.
 - `DATA_DIR/icons/` stores uploaded application icons.
 - `DATA_DIR/.session_secret` stores the generated session signing secret.
 - `BACKUP_DIR` stores server-side `dashboard-*.db.gz` snapshots from

@@ -5,6 +5,7 @@ import math
 import os
 import re
 import secrets
+from urllib.parse import urlparse
 import sqlite3
 import tempfile
 from contextlib import asynccontextmanager
@@ -64,7 +65,7 @@ from .alerts import (
     send_test_alert,
 )
 from .command_safety import CommandNotAllowed, ensure_command_allowed
-from .health import cache_for, check_apps, close_http_client, empty_status
+from .health import cache_for, check_apps, check_http, close_http_client, empty_status
 from .history import delete_history, overall_uptime, summaries_for
 from .metrics import metrics_series, record_metrics
 from .models import (
@@ -106,6 +107,8 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 ICON_DIR = DATA_DIR / "icons"
 FREELLM_USAGE_PATH = DATA_DIR / "freellm_usage.json"
 INSTABOX_STATUS_PATH = DATA_DIR / "instabox_status.json"
+INSTABOX_RASP2NC_STATUS_PATH = DATA_DIR / "instabox_rasp2nc_status.json"
+INSTABOX_RASP2NC_STATUS_PATH = DATA_DIR / "instabox_rasp2nc_status.json"
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
@@ -1008,9 +1011,9 @@ def _instabox_usage(value: Any) -> dict[str, Any] | None:
     }
 
 
-def read_instabox_status() -> dict[str, Any]:
+def _read_instabox_status(path: Path) -> dict[str, Any]:
     try:
-        payload = json.loads(INSTABOX_STATUS_PATH.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"available": False}
     if not isinstance(payload, dict) or payload.get("available") is not True:
@@ -1024,6 +1027,37 @@ def read_instabox_status() -> dict[str, Any]:
         "memory": _instabox_usage(payload.get("memory")),
         "disk_root": _instabox_usage(payload.get("disk_root")),
         "disk_data": _instabox_usage(payload.get("disk_data")),
+    }
+
+
+def read_instabox_status() -> dict[str, Any]:
+    return _read_instabox_status(INSTABOX_STATUS_PATH)
+
+
+def read_instabox_rasp2nc_status() -> dict[str, Any]:
+    return _read_instabox_status(INSTABOX_RASP2NC_STATUS_PATH)
+
+
+async def read_nextcloud_status() -> dict[str, Any]:
+    url = settings.nextcloud_url.strip()
+    if not url:
+        return {"available": False}
+    parsed = urlparse(url)
+    method = parsed.scheme if parsed.scheme in {"http", "https"} else "https"
+    try:
+        validate_health_target(url, method, None, allowed_healthcheck_hosts(), allow_public=True)
+    except HealthCheckTargetError as exc:
+        return {"available": False, "message": str(exc)}
+    try:
+        probe = await check_http(url)
+    except Exception:
+        return {"available": True, "online": False, "message": "Health check failed", "latency_ms": None}
+    return {
+        "available": True,
+        "online": probe["status"] == "online",
+        "status": probe["status"],
+        "message": probe["message"],
+        "latency_ms": probe["latency_ms"],
     }
 
 
@@ -1063,6 +1097,8 @@ async def dashboard(
         metrics,
         freellm_usage,
         instabox,
+        instabox_rasp2nc,
+        nextcloud,
     ) = await asyncio.gather(
         asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
         asyncio.to_thread(collect_server_info, refresh),
@@ -1070,6 +1106,8 @@ async def dashboard(
         asyncio.to_thread(metrics_series, 24),
         asyncio.to_thread(read_freellm_usage),
         asyncio.to_thread(read_instabox_status),
+        asyncio.to_thread(read_instabox_rasp2nc_status),
+        read_nextcloud_status(),
     )
     return {
         "server": server,
@@ -1082,6 +1120,8 @@ async def dashboard(
         "metrics": metrics,
         "freellm_usage": freellm_usage,
         "instabox": instabox,
+        "instabox_rasp2nc": instabox_rasp2nc,
+        "nextcloud": nextcloud,
     }
 
 
@@ -1093,6 +1133,16 @@ def get_freellm_usage(_: Any = Depends(require_dashboard_access)) -> dict[str, A
 @app.get("/api/instabox-status")
 def get_instabox_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
     return read_instabox_status()
+
+
+@app.get("/api/instabox-rasp2nc-status")
+def get_instabox_rasp2nc_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
+    return read_instabox_rasp2nc_status()
+
+
+@app.get("/api/nextcloud-status")
+async def get_nextcloud_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
+    return await read_nextcloud_status()
 
 
 @app.get("/api/apps")

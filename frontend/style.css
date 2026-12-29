@@ -1219,6 +1219,16 @@ html[data-theme="light"] .stat.temp-unknown {
   grid-template-columns: repeat(4, 1fr);
 }
 
+.instabox-rasp2nc-grid {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+@media (max-width: 1080px) {
+  .instabox-rasp2nc-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
 .card.instabox-card {
   min-height: 0;
   padding: 16px;
