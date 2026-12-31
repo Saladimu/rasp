@@ -165,7 +165,11 @@ Settings live in `backend/config.py` and are loaded from `.env`
   powers the dashboard InstaBox (rasp2) Status section (`instabox` in
   `/api/dashboard`, plus `/api/instabox-status`). It reports `cpu_percent`,
   `memory`, `disk_root`, and `disk_data` usage. Missing or invalid JSON yields
-  `{"available": false}` and the cards show as unavailable.
+  `{"available": false}` and the cards show as unavailable. The section's fifth
+  card is the FreeLLMAPI probe (`freellmapi` in `/api/dashboard`, plus
+  `/api/freellmapi-status`), which uses `settings.freellmapi_probe_url` through
+  `validate_health_target` / `check_http` like the Nextcloud probe. The rasp2
+  refresh endpoint re-runs that probe and returns it alongside `status`.
 - `POST /api/admin/instabox/{target}/refresh` lets an admin pull fresh metrics on
   demand. `target` must be `rasp2` or `rasp2nc` (otherwise HTTP 400); it maps to a
   fixed script path, runs `nsenter -t 1 -m -u -i -n su - pi -c <script>` with a 15s

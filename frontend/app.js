@@ -6,7 +6,8 @@ const ICONS = {
   server: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="8" rx="2"/><rect x="3" y="12" width="18" height="8" rx="2"/><path d="M7 8h.01M7 16h.01"/></svg>',
   globe: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>',
   database: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>',
-  cloud: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 18H7a4 4 0 1 1 1.3-7.8A6 6 0 1 1 18 18z"/></svg>',
+  cloud: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 18H7a4 4 0 1 1 1.3-7.8A6 6 0 1 1 18 18z"/></svg>',
+  sparkles: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M18 15.5 19 18l2.5 1-2.5 1-1 2.5-1-2.5L14.5 19l2.5-1z"/></svg>',
   shield: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 7v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7z"/></svg>',
   terminal: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 17 6-5-6-5M12 19h8"/></svg>',
   camera: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
@@ -262,7 +263,10 @@ function renderInstaboxStatus(status, freellm) {
     instaboxCardHtml("Memory", "memory-stick", instaboxPercent(memory?.percent), usageDetail(memory, "Memory data unavailable.")),
     instaboxCardHtml("Root Storage (/)", "hard-drive", instaboxPercent(diskRoot?.percent), usageDetail(diskRoot, "Root storage data unavailable.")),
     instaboxCardHtml("Data Storage (/data)", "database", instaboxPercent(diskData?.percent), usageDetail(diskData, "Data storage data unavailable.")),
-    instaboxProbeCardHtml("FreeLLMAPI", "sparkles", freellm, "freellmapi-rasp2 · port 3001"),
+    instaboxProbeCardHtml("FreeLLMAPI", "sparkles", freellm, "freellmapi-rasp2 · port 3001", {
+      online: "freellmapi-rasp2 · port 3001",
+      offline: "Health check failed",
+    }),
   ].join("");
   commitMarkup(grid, html);
   const updated = document.getElementById("instabox-updated");
@@ -274,7 +278,7 @@ function renderInstaboxStatus(status, freellm) {
   }
 }
 
-function instaboxProbeCardHtml(title, icon, statusData, defaultSubtitle) {
+function instaboxProbeCardHtml(title, icon, statusData, defaultSubtitle, subtitles = {}) {
   const available = Boolean(statusData && statusData.available);
   const online = Boolean(statusData && statusData.online);
   const latency = statusData?.latency_ms != null ? `${statusData.latency_ms} ms` : "";
@@ -285,7 +289,11 @@ function instaboxProbeCardHtml(title, icon, statusData, defaultSubtitle) {
     : online
     ? `${title} active${latency ? " · " + latency : ""}`
     : (statusData.message || `${title} offline`);
-  const subtitle = available ? detail : defaultSubtitle;
+  const subtitle = !available
+    ? defaultSubtitle
+    : online
+    ? (subtitles.online || detail)
+    : (subtitles.offline || detail);
 
   return `
     <article class="card instabox-card instabox-${tone}">
@@ -343,6 +351,7 @@ const INSTABOX_REFRESH_TARGETS = {
   rasp2nc: { note: "instabox-rasp2nc-refresh-note", button: "instabox-rasp2nc-refresh-btn" },
 };
 let instaboxNextcloud = null;
+let instaboxFreellmapi = null;
 const instaboxNoteTimers = {};
 
 function getCookie(name) {
@@ -375,12 +384,13 @@ function applyInstaboxRefreshAccess() {
   });
 }
 
-function renderInstaboxTarget(target, status) {
+function renderInstaboxTarget(target, status, freellmapi) {
   if (target === "rasp2nc") {
     renderInstaboxRasp2ncStatus(status, instaboxNextcloud);
-  } else {
-    renderInstaboxStatus(status);
+    return;
   }
+  if (freellmapi !== undefined) instaboxFreellmapi = freellmapi;
+  renderInstaboxStatus(status, instaboxFreellmapi);
 }
 
 async function refreshInstabox(target, button) {
@@ -423,7 +433,7 @@ async function refreshInstabox(target, button) {
       }
       throw new Error(errorDetail(data.detail, "Refresh failed."));
     }
-    renderInstaboxTarget(target, data.status || { available: false });
+    renderInstaboxTarget(target, data.status || { available: false }, data.freellmapi || undefined);
     const stamp = data.status && data.status.updated_at ? formatTime(data.status.updated_at) : "";
     setInstaboxNote(target, stamp ? `Refreshed · updated ${stamp}` : "Refreshed just now.", "ok");
   } catch (err) {
@@ -1653,7 +1663,8 @@ async function loadDashboard(refresh = false) {
     applySummary(data.summary);
     applyMetrics(data.metrics);
     applyFreellmUsage(data.freellm_usage);
-    renderInstaboxStatus(data.instabox, data.freellmapi || null);
+    instaboxFreellmapi = data.freellmapi || null;
+    renderInstaboxStatus(data.instabox, instaboxFreellmapi);
     instaboxNextcloud = data.nextcloud || null;
     renderInstaboxRasp2ncStatus(data.instabox_rasp2nc, data.nextcloud);
     renderCards("app-grid", data.apps || [], data.statuses || [], "No applications registered yet.", "Open Application");

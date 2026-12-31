@@ -1161,6 +1161,29 @@ async def read_nextcloud_status() -> dict[str, Any]:
     }
 
 
+async def read_freellmapi_status() -> dict[str, Any]:
+    url = settings.freellmapi_probe_url.strip()
+    if not url:
+        return {"available": False}
+    parsed = urlparse(url)
+    method = parsed.scheme if parsed.scheme in {"http", "https"} else "http"
+    try:
+        validate_health_target(url, method, None, allowed_healthcheck_hosts(), allow_public=True)
+    except HealthCheckTargetError as exc:
+        return {"available": False, "message": str(exc)}
+    try:
+        probe = await check_http(url)
+    except Exception:
+        return {"available": True, "online": False, "message": "Health check failed", "latency_ms": None}
+    return {
+        "available": True,
+        "online": probe["status"] == "online",
+        "status": probe["status"],
+        "message": probe["message"],
+        "latency_ms": probe["latency_ms"],
+    }
+
+
 def _dashboard_status_payload(
     app_rows: list[dict[str, Any]], site_rows: list[dict[str, Any]]
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1199,6 +1222,7 @@ async def dashboard(
         instabox,
         instabox_rasp2nc,
         nextcloud,
+        freellmapi,
     ) = await asyncio.gather(
         asyncio.to_thread(_dashboard_status_payload, app_rows, site_rows),
         asyncio.to_thread(collect_server_info, refresh),
@@ -1208,6 +1232,7 @@ async def dashboard(
         asyncio.to_thread(read_instabox_status),
         asyncio.to_thread(read_instabox_rasp2nc_status),
         read_nextcloud_status(),
+        read_freellmapi_status(),
     )
     return {
         "server": server,
@@ -1222,6 +1247,7 @@ async def dashboard(
         "instabox": instabox,
         "instabox_rasp2nc": instabox_rasp2nc,
         "nextcloud": nextcloud,
+        "freellmapi": freellmapi,
     }
 
 
@@ -1270,18 +1296,26 @@ async def refresh_instabox_status(
             detail=f"The {target} refresh finished but no status data was written.",
         )
     refreshed_at = await asyncio.to_thread(_record_instabox_refresh, target)
-    return {
+    payload = {
         "ok": True,
         "target": target,
         "status": status_payload,
         "refreshed_at": refreshed_at.isoformat(timespec="seconds"),
         "next_allowed_in_seconds": INSTABOX_REFRESH_COOLDOWN_SECONDS,
     }
+    if target == "rasp2":
+        payload["freellmapi"] = await read_freellmapi_status()
+    return payload
 
 
 @app.get("/api/nextcloud-status")
 async def get_nextcloud_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
     return await read_nextcloud_status()
+
+
+@app.get("/api/freellmapi-status")
+async def get_freellmapi_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
+    return await read_freellmapi_status()
 
 
 @app.get("/api/apps")

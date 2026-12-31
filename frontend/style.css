@@ -1220,11 +1220,8 @@ html[data-theme="light"] .stat.temp-unknown {
   grid-template-columns: repeat(5, 1fr);
 }
 
-.instabox-rasp2nc-grid {
-  grid-template-columns: repeat(5, 1fr);
-}
-
 @media (max-width: 1080px) {
+  .instabox-grid,
   .instabox-rasp2nc-grid {
     grid-template-columns: repeat(3, 1fr);
   }
