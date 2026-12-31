@@ -326,6 +326,100 @@ function renderInstaboxRasp2ncStatus(status, nextcloud) {
   }
 }
 
+const INSTABOX_REFRESH_TARGETS = {
+  rasp2: { note: "instabox-refresh-note", button: "instabox-refresh-btn" },
+  rasp2nc: { note: "instabox-rasp2nc-refresh-note", button: "instabox-rasp2nc-refresh-btn" },
+};
+let instaboxNextcloud = null;
+const instaboxNoteTimers = {};
+
+function getCookie(name) {
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+function setInstaboxNote(target, message, tone) {
+  const ids = INSTABOX_REFRESH_TARGETS[target];
+  const note = ids ? document.getElementById(ids.note) : null;
+  if (!note) return;
+  note.textContent = message || "";
+  note.classList.toggle("ok", tone === "ok");
+  note.classList.toggle("error", tone === "error");
+  note.hidden = !message;
+  clearTimeout(instaboxNoteTimers[target]);
+  if (message && tone === "ok") {
+    instaboxNoteTimers[target] = setTimeout(() => setInstaboxNote(target, "", ""), 6000);
+  }
+}
+
+function applyInstaboxRefreshAccess() {
+  Object.values(INSTABOX_REFRESH_TARGETS).forEach(({ button }) => {
+    const el = document.getElementById(button);
+    if (el) el.classList.toggle("hidden", !adminAuthenticated);
+  });
+}
+
+function renderInstaboxTarget(target, status) {
+  if (target === "rasp2nc") {
+    renderInstaboxRasp2ncStatus(status, instaboxNextcloud);
+  } else {
+    renderInstaboxStatus(status);
+  }
+}
+
+async function refreshInstabox(target, button) {
+  if (!INSTABOX_REFRESH_TARGETS[target] || !button) return;
+  if (!adminAuthenticated) {
+    setInstaboxNote(target, "Admin sign-in required to refresh.", "error");
+    return;
+  }
+  const label = button.textContent;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "Refreshing...";
+  setInstaboxNote(target, "", "");
+  try {
+    const headers = { "Content-Type": "application/json" };
+    const csrf = getCookie("dashboard_csrf");
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    } else {
+      Object.assign(headers, await csrfHeader());
+    }
+    const res = await fetch(`/api/admin/instabox/${target}/refresh`, {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        adminAuthenticated = false;
+        applyInstaboxRefreshAccess();
+      }
+      throw new Error(errorDetail(data.detail, "Refresh failed."));
+    }
+    renderInstaboxTarget(target, data.status || { available: false });
+    const stamp = data.status && data.status.updated_at ? formatTime(data.status.updated_at) : "";
+    setInstaboxNote(target, stamp ? `Refreshed · updated ${stamp}` : "Refreshed just now.", "ok");
+  } catch (err) {
+    const message = err instanceof TypeError
+      ? "Refresh request failed. Check the dashboard connection."
+      : (err.message || "Refresh failed.");
+    setInstaboxNote(target, message, "error");
+  } finally {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    button.textContent = label;
+  }
+}
+
+function bindInstaboxRefresh() {
+  document.querySelectorAll("[data-instabox-target]").forEach((button) => {
+    button.addEventListener("click", () => refreshInstabox(button.dataset.instaboxTarget, button));
+  });
+}
+
 function applyServerInfo(info) {
   if (!info) return;
   setText("dashboard-name", info.dashboard_name);
@@ -878,6 +972,7 @@ async function syncAdminSession() {
   adminAuthenticated = await checkAdminSession();
   syncWifiControls();
   syncTailscaleControls();
+  applyInstaboxRefreshAccess();
 }
 
 function setWifiBusy(busy) {
@@ -1534,6 +1629,7 @@ async function loadDashboard(refresh = false) {
     applyMetrics(data.metrics);
     applyFreellmUsage(data.freellm_usage);
     renderInstaboxStatus(data.instabox);
+    instaboxNextcloud = data.nextcloud || null;
     renderInstaboxRasp2ncStatus(data.instabox_rasp2nc, data.nextcloud);
     renderCards("app-grid", data.apps || [], data.statuses || [], "No applications registered yet.", "Open Application");
     renderCards("website-grid", data.websites || [], data.website_statuses || [], "No personal websites registered yet.", "Open Website");
@@ -1595,6 +1691,7 @@ if ("serviceWorker" in navigator) {
 bindUsbGrid();
 bindConfirmModal();
 bindTailscalePasswordModal();
+bindInstaboxRefresh();
 renderStatIcons();
 renderClock();
 setInterval(() => {

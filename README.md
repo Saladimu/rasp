@@ -171,6 +171,8 @@ Admin (session cookie required):
 - `POST /api/admin/healthcheck-hosts`
 - `PUT /api/admin/healthcheck-hosts`
 - `DELETE /api/admin/healthcheck-hosts?host=`
+- `POST /api/admin/instabox/{target}/refresh` — runs the host refresh script for
+  `rasp2` or `rasp2nc` and returns the refreshed card metrics
 - `GET /api/admin/health-history/stats` — DB size, health history count, backup directory, stored backups
 - `POST /api/admin/health-history/purge` — `{"mode":"older_than_days","days":7,"vacuum":true}` or `{"mode":"all","vacuum":false}`
 - `POST /api/admin/database/backup?save=true` — download a consistent `dashboard-*.db.gz`; `save=true` also keeps a copy in `BACKUP_DIR`

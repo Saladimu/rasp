@@ -11,7 +11,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css?v=58">
+  <link rel="stylesheet" href="/static/style.css?v=59">
 </head>
 <body>
   <div class="auth-gate" id="user-login-gate">
@@ -77,7 +77,9 @@
       <div>
         <h2 class="section-title">InstaBox (rasp2) Status</h2>
         <p class="muted" id="instabox-updated">CPU, memory, and storage reported by the InstaBox node.</p>
+        <p class="instabox-note" id="instabox-refresh-note" role="status" aria-live="polite" hidden></p>
       </div>
+      <button class="btn secondary instabox-refresh hidden" type="button" id="instabox-refresh-btn" data-instabox-target="rasp2">Refresh</button>
     </div>
     <section class="grid instabox-grid" id="instabox-grid">
       <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
@@ -90,7 +92,9 @@
       <div>
         <h2 class="section-title">InstaBox (rasp2nc) Status</h2>
         <p class="muted" id="instabox-rasp2nc-updated">CPU, memory, storage, and Nextcloud reported by the rasp2nc node.</p>
+        <p class="instabox-note" id="instabox-rasp2nc-refresh-note" role="status" aria-live="polite" hidden></p>
       </div>
+      <button class="btn secondary instabox-refresh hidden" type="button" id="instabox-rasp2nc-refresh-btn" data-instabox-target="rasp2nc">Refresh</button>
     </div>
     <section class="grid instabox-rasp2nc-grid" id="instabox-rasp2nc-grid">
       <article class="card skeleton-card" aria-hidden="true"><div class="skeleton-line w40"></div><div class="skeleton-line w90"></div><div class="skeleton-line w60"></div></article>
@@ -165,6 +169,6 @@
       </div>
     </div>
   </div>
-  <script src="/static/app.js?v=46"></script>
+  <script src="/static/app.js?v=47"></script>
 </body>
 </html>

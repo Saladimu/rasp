@@ -166,6 +166,12 @@ Settings live in `backend/config.py` and are loaded from `.env`
   `/api/dashboard`, plus `/api/instabox-status`). It reports `cpu_percent`,
   `memory`, `disk_root`, and `disk_data` usage. Missing or invalid JSON yields
   `{"available": false}` and the cards show as unavailable.
+- `POST /api/admin/instabox/{target}/refresh` lets an admin pull fresh metrics on
+  demand. `target` must be `rasp2` or `rasp2nc` (otherwise HTTP 400); it maps to a
+  fixed script path, runs `nsenter -t 1 -m -u -i -n su - pi -c <script>` with a 15s
+  timeout, re-reads the JSON, and returns `{"ok": true, "target", "status"}`.
+  Failures return 502 and timeouts 504. The dashboard shows the button only for
+  admins and never triggers a refresh on page load.
 - `DATA_DIR/instabox_rasp2nc_status.json` is refreshed by `/home/pi/rasp2nc.sh`
   every 5 minutes on `rasp` and powers the dashboard InstaBox (rasp2nc) Status
   section (`instabox_rasp2nc` in `/api/dashboard`, plus

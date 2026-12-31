@@ -108,7 +108,15 @@ ICON_DIR = DATA_DIR / "icons"
 FREELLM_USAGE_PATH = DATA_DIR / "freellm_usage.json"
 INSTABOX_STATUS_PATH = DATA_DIR / "instabox_status.json"
 INSTABOX_RASP2NC_STATUS_PATH = DATA_DIR / "instabox_rasp2nc_status.json"
-INSTABOX_RASP2NC_STATUS_PATH = DATA_DIR / "instabox_rasp2nc_status.json"
+INSTABOX_REFRESH_SCRIPTS = {
+    "rasp2": "/home/pi/update_instabox_status.sh",
+    "rasp2nc": "/home/pi/rasp2nc.sh",
+}
+INSTABOX_STATUS_PATHS = {
+    "rasp2": INSTABOX_STATUS_PATH,
+    "rasp2nc": INSTABOX_RASP2NC_STATUS_PATH,
+}
+INSTABOX_REFRESH_TIMEOUT_SECONDS = 15
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
@@ -1038,6 +1046,55 @@ def read_instabox_rasp2nc_status() -> dict[str, Any]:
     return _read_instabox_status(INSTABOX_RASP2NC_STATUS_PATH)
 
 
+async def _run_instabox_refresh_script(target: str) -> None:
+    script = INSTABOX_REFRESH_SCRIPTS[target]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "nsenter",
+            "-t",
+            "1",
+            "-m",
+            "-u",
+            "-i",
+            "-n",
+            "su",
+            "-",
+            "pi",
+            "-c",
+            script,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+    except OSError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not start the {target} refresh script on the host: {exc}",
+        ) from exc
+    try:
+        output, _ = await asyncio.wait_for(
+            process.communicate(), timeout=INSTABOX_REFRESH_TIMEOUT_SECONDS
+        )
+    except asyncio.TimeoutError as exc:
+        process.kill()
+        await process.wait()
+        raise HTTPException(
+            status_code=504,
+            detail=(
+                f"{target} refresh timed out after {INSTABOX_REFRESH_TIMEOUT_SECONDS} seconds. "
+                "The node may be unreachable."
+            ),
+        ) from exc
+    if process.returncode != 0:
+        detail = output.decode("utf-8", "replace").strip()[:400]
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                f"{target} refresh failed (exit code {process.returncode})"
+                + (f": {detail}" if detail else ".")
+            ),
+        )
+
+
 async def read_nextcloud_status() -> dict[str, Any]:
     url = settings.nextcloud_url.strip()
     if not url:
@@ -1138,6 +1195,24 @@ def get_instabox_status(_: Any = Depends(require_dashboard_access)) -> dict[str,
 @app.get("/api/instabox-rasp2nc-status")
 def get_instabox_rasp2nc_status(_: Any = Depends(require_dashboard_access)) -> dict[str, Any]:
     return read_instabox_rasp2nc_status()
+
+
+@app.post("/api/admin/instabox/{target}/refresh")
+async def refresh_instabox_status(
+    target: str, _: str = Depends(require_admin)
+) -> dict[str, Any]:
+    if target not in INSTABOX_REFRESH_SCRIPTS:
+        raise HTTPException(status_code=400, detail=f"Unknown InstaBox target: {target}")
+    await _run_instabox_refresh_script(target)
+    status_payload = await asyncio.to_thread(
+        _read_instabox_status, INSTABOX_STATUS_PATHS[target]
+    )
+    if not status_payload.get("available"):
+        raise HTTPException(
+            status_code=502,
+            detail=f"The {target} refresh finished but no status data was written.",
+        )
+    return {"ok": True, "target": target, "status": status_payload}
 
 
 @app.get("/api/nextcloud-status")
