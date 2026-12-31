@@ -344,11 +344,15 @@ function setInstaboxNote(target, message, tone) {
   if (!note) return;
   note.textContent = message || "";
   note.classList.toggle("ok", tone === "ok");
+  note.classList.toggle("warn", tone === "warn");
   note.classList.toggle("error", tone === "error");
   note.hidden = !message;
   clearTimeout(instaboxNoteTimers[target]);
-  if (message && tone === "ok") {
-    instaboxNoteTimers[target] = setTimeout(() => setInstaboxNote(target, "", ""), 6000);
+  if (message && (tone === "ok" || tone === "warn")) {
+    instaboxNoteTimers[target] = setTimeout(
+      () => setInstaboxNote(target, "", ""),
+      tone === "warn" ? 10000 : 6000
+    );
   }
 }
 
@@ -396,6 +400,14 @@ async function refreshInstabox(target, button) {
       if (res.status === 401 || res.status === 403) {
         adminAuthenticated = false;
         applyInstaboxRefreshAccess();
+      }
+      if (res.status === 429) {
+        setInstaboxNote(
+          target,
+          errorDetail(data.detail, "Refresh skipped: please wait before trying again."),
+          "warn"
+        );
+        return;
       }
       throw new Error(errorDetail(data.detail, "Refresh failed."));
     }
@@ -1104,6 +1116,7 @@ function errorDetail(value, fallback = "USB operation failed") {
   if (!value) return fallback;
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map((item) => item.msg || item).join("; ");
+  if (typeof value === "object" && value.message) return String(value.message);
   return String(value);
 }
 

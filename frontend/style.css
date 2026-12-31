@@ -1289,6 +1289,7 @@ html[data-theme="light"] .stat.temp-unknown {
 }
 
 .instabox-note.ok { color: var(--online); }
+.instabox-note.warn { color: var(--warning); }
 .instabox-note.error { color: var(--offline); }
 
 .dot.warn { background: var(--warning); box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.16); }

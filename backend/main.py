@@ -117,6 +117,7 @@ INSTABOX_STATUS_PATHS = {
     "rasp2nc": INSTABOX_RASP2NC_STATUS_PATH,
 }
 INSTABOX_REFRESH_TIMEOUT_SECONDS = 15
+INSTABOX_REFRESH_COOLDOWN_SECONDS = 600
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 COMMAND_TIMEOUT_SECONDS = 60
 COMMAND_OUTPUT_LIMIT = 8000
@@ -1046,6 +1047,48 @@ def read_instabox_rasp2nc_status() -> dict[str, Any]:
     return _read_instabox_status(INSTABOX_RASP2NC_STATUS_PATH)
 
 
+def _instabox_refresh_key(target: str) -> str:
+    return f"instabox_refresh_last_{target}"
+
+
+def _instabox_last_refresh(target: str) -> datetime | None:
+    try:
+        with db_session() as conn:
+            row = conn.execute(
+                "SELECT value FROM settings WHERE key = ?",
+                (_instabox_refresh_key(target),),
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    raw = (row["value"] if row else "") or ""
+    if not raw:
+        return None
+    try:
+        stamp = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+
+
+def _record_instabox_refresh(target: str) -> datetime:
+    now = datetime.now(timezone.utc)
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (_instabox_refresh_key(target), now.isoformat(timespec="seconds")),
+        )
+    return now
+
+
+def _instabox_cooldown_remaining(target: str) -> int:
+    last = _instabox_last_refresh(target)
+    if last is None:
+        return 0
+    elapsed = (datetime.now(timezone.utc) - last).total_seconds()
+    return max(0, int(math.ceil(INSTABOX_REFRESH_COOLDOWN_SECONDS - elapsed)))
+
+
 async def _run_instabox_refresh_script(target: str) -> None:
     script = INSTABOX_REFRESH_SCRIPTS[target]
     try:
@@ -1203,6 +1246,20 @@ async def refresh_instabox_status(
 ) -> dict[str, Any]:
     if target not in INSTABOX_REFRESH_SCRIPTS:
         raise HTTPException(status_code=400, detail=f"Unknown InstaBox target: {target}")
+    remaining = await asyncio.to_thread(_instabox_cooldown_remaining, target)
+    if remaining > 0:
+        minutes = max(1, math.ceil(remaining / 60))
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "message": (
+                    f"{target} was refreshed less than "
+                    f"{INSTABOX_REFRESH_COOLDOWN_SECONDS // 60} minutes ago. "
+                    f"Try again in {minutes} minute{'s' if minutes != 1 else ''}."
+                ),
+                "retry_after_seconds": remaining,
+            },
+        )
     await _run_instabox_refresh_script(target)
     status_payload = await asyncio.to_thread(
         _read_instabox_status, INSTABOX_STATUS_PATHS[target]
@@ -1212,7 +1269,14 @@ async def refresh_instabox_status(
             status_code=502,
             detail=f"The {target} refresh finished but no status data was written.",
         )
-    return {"ok": True, "target": target, "status": status_payload}
+    refreshed_at = await asyncio.to_thread(_record_instabox_refresh, target)
+    return {
+        "ok": True,
+        "target": target,
+        "status": status_payload,
+        "refreshed_at": refreshed_at.isoformat(timespec="seconds"),
+        "next_allowed_in_seconds": INSTABOX_REFRESH_COOLDOWN_SECONDS,
+    }
 
 
 @app.get("/api/nextcloud-status")
