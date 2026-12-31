@@ -244,7 +244,7 @@ function instaboxCardHtml(title, icon, percent, detail) {
   `;
 }
 
-function renderInstaboxStatus(status) {
+function renderInstaboxStatus(status, freellm) {
   const grid = document.getElementById("instabox-grid");
   if (!grid) return;
   const available = Boolean(status && status.available);
@@ -262,15 +262,45 @@ function renderInstaboxStatus(status) {
     instaboxCardHtml("Memory", "memory-stick", instaboxPercent(memory?.percent), usageDetail(memory, "Memory data unavailable.")),
     instaboxCardHtml("Root Storage (/)", "hard-drive", instaboxPercent(diskRoot?.percent), usageDetail(diskRoot, "Root storage data unavailable.")),
     instaboxCardHtml("Data Storage (/data)", "database", instaboxPercent(diskData?.percent), usageDetail(diskData, "Data storage data unavailable.")),
+    instaboxProbeCardHtml("FreeLLMAPI", "sparkles", freellm, "freellmapi-rasp2 · port 3001"),
   ].join("");
   commitMarkup(grid, html);
   const updated = document.getElementById("instabox-updated");
   if (updated) {
     const stamp = data.updated_at ? formatTime(data.updated_at) : "";
     updated.textContent = available
-      ? (stamp ? `InstaBox node metrics · updated ${stamp}` : "CPU, memory, and storage reported by the InstaBox node.")
-      : "InstaBox metrics unavailable.";
+      ? (stamp ? `rasp2 metrics & FreeLLMAPI probe · updated ${stamp}` : "rasp2 metrics & FreeLLMAPI probe")
+      : "rasp2 metrics unavailable.";
   }
+}
+
+function instaboxProbeCardHtml(title, icon, statusData, defaultSubtitle) {
+  const available = Boolean(statusData && statusData.available);
+  const online = Boolean(statusData && statusData.online);
+  const latency = statusData?.latency_ms != null ? `${statusData.latency_ms} ms` : "";
+  const tone = !available ? "unknown" : online ? "online" : "offline";
+  const stateLabel = !available ? "Unknown" : online ? "Healthy" : "Offline";
+  const detail = !available
+    ? (statusData?.message || `${title} status unavailable.`)
+    : online
+    ? `${title} active${latency ? " · " + latency : ""}`
+    : (statusData.message || `${title} offline`);
+  const subtitle = available ? detail : defaultSubtitle;
+
+  return `
+    <article class="card instabox-card instabox-${tone}">
+      <div class="card-head">
+        <div class="icon-wrap">${iconMarkup(icon)}</div>
+        <div class="status"><span class="dot ${tone}"></span>${stateLabel}</div>
+      </div>
+      <h2>${escapeHtml(title)}</h2>
+      <strong class="instabox-value">${online ? "Online" : stateLabel}</strong>
+      <p class="instabox-detail">${escapeHtml(subtitle)}</p>
+      <div class="instabox-bar" role="img" aria-label="${escapeAttr(title)} status ${stateLabel}">
+        <span class="instabox-bar-fill" style="width:${online ? 100 : 0}%"></span>
+      </div>
+    </article>
+  `;
 }
 
 function renderInstaboxRasp2ncStatus(status, nextcloud) {
@@ -289,31 +319,13 @@ function renderInstaboxRasp2ncStatus(status, nextcloud) {
 
   const ncAvailable = Boolean(nextcloud && nextcloud.available);
   const ncOnline = Boolean(nextcloud && nextcloud.online);
-  const ncLatency = nextcloud?.latency_ms != null ? `${nextcloud.latency_ms} ms` : "";
-  const ncTone = !ncAvailable ? "unknown" : ncOnline ? "online" : "offline";
-  const ncState = !ncAvailable ? "Unknown" : ncOnline ? "Online" : "Offline";
-  const ncDetail = !ncAvailable ? (nextcloud?.message || "Nextcloud status unavailable.") : (ncOnline ? `Nextcloud active${ncLatency ? " · " + ncLatency : ""}` : (nextcloud.message || "Nextcloud offline"));
-
-  const nextcloudCardHtml = `
-    <article class="card instabox-card instabox-${ncTone}">
-      <div class="stat-head">
-        <div class="stat-icon" data-stat-icon="cloud" aria-hidden="true"></div>
-        <h2>Nextcloud</h2>
-      </div>
-      <strong class="instabox-value">${ncState}</strong>
-      <p class="instabox-detail">${escapeHtml(ncDetail)}</p>
-      <div class="instabox-bar" role="img" aria-label="Nextcloud status ${ncState}">
-        <span class="instabox-bar-fill" style="width:${ncOnline ? 100 : 0}%"></span>
-      </div>
-    </article>
-  `;
 
   const html = [
     instaboxCardHtml("CPU", "cpu", cpu, cpu == null ? "CPU data unavailable." : "Current processor load"),
     instaboxCardHtml("Memory", "memory-stick", instaboxPercent(memory?.percent), usageDetail(memory, "Memory data unavailable.")),
     instaboxCardHtml("Root Storage (/)", "hard-drive", instaboxPercent(diskRoot?.percent), usageDetail(diskRoot, "Root storage data unavailable.")),
     instaboxCardHtml("Data Storage (/data)", "database", instaboxPercent(diskData?.percent), usageDetail(diskData, "Data storage data unavailable.")),
-    nextcloudCardHtml,
+    instaboxProbeCardHtml("Nextcloud", "cloud", nextcloud, "Nextcloud health probe"),
   ].join("");
   commitMarkup(grid, html);
 
@@ -1641,7 +1653,7 @@ async function loadDashboard(refresh = false) {
     applySummary(data.summary);
     applyMetrics(data.metrics);
     applyFreellmUsage(data.freellm_usage);
-    renderInstaboxStatus(data.instabox);
+    renderInstaboxStatus(data.instabox, data.freellmapi || null);
     instaboxNextcloud = data.nextcloud || null;
     renderInstaboxRasp2ncStatus(data.instabox_rasp2nc, data.nextcloud);
     renderCards("app-grid", data.apps || [], data.statuses || [], "No applications registered yet.", "Open Application");

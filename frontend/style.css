@@ -1215,8 +1215,9 @@ html[data-theme="light"] .stat.temp-unknown {
   gap: 16px;
 }
 
-.instabox-grid {
-  grid-template-columns: repeat(4, 1fr);
+.instabox-grid,
+.instabox-rasp2nc-grid {
+  grid-template-columns: repeat(5, 1fr);
 }
 
 .instabox-rasp2nc-grid {
