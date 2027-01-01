@@ -1284,6 +1284,10 @@ html[data-theme="light"] .stat.temp-unknown {
   margin: 6px 0 0;
   font-size: 0.82rem;
   color: var(--muted);
+  max-width: 100%;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .instabox-note.ok { color: var(--online); }

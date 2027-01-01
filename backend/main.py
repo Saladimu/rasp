@@ -5,6 +5,7 @@ import math
 import os
 import re
 import secrets
+import subprocess
 from urllib.parse import urlparse
 import sqlite3
 import tempfile
@@ -1089,53 +1090,23 @@ def _instabox_cooldown_remaining(target: str) -> int:
     return max(0, int(math.ceil(INSTABOX_REFRESH_COOLDOWN_SECONDS - elapsed)))
 
 
-async def _run_instabox_refresh_script(target: str) -> None:
+def _run_instabox_refresh_script(target: str) -> subprocess.CompletedProcess[str]:
     script = INSTABOX_REFRESH_SCRIPTS[target]
-    try:
-        process = await asyncio.create_subprocess_exec(
-            "nsenter",
-            "-t",
-            "1",
-            "-m",
-            "-u",
-            "-i",
-            "-n",
-            "su",
-            "-",
-            "pi",
-            "-c",
-            script,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
-    except OSError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Could not start the {target} refresh script on the host: {exc}",
-        ) from exc
-    try:
-        output, _ = await asyncio.wait_for(
-            process.communicate(), timeout=INSTABOX_REFRESH_TIMEOUT_SECONDS
-        )
-    except asyncio.TimeoutError as exc:
-        process.kill()
-        await process.wait()
-        raise HTTPException(
-            status_code=504,
-            detail=(
-                f"{target} refresh timed out after {INSTABOX_REFRESH_TIMEOUT_SECONDS} seconds. "
-                "The node may be unreachable."
-            ),
-        ) from exc
-    if process.returncode != 0:
-        detail = output.decode("utf-8", "replace").strip()[:400]
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                f"{target} refresh failed (exit code {process.returncode})"
-                + (f": {detail}" if detail else ".")
-            ),
-        )
+    return subprocess.run(
+        ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "su", "-", "pi", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=INSTABOX_REFRESH_TIMEOUT_SECONDS,
+        check=False,
+    )
+
+
+def _instabox_refresh_error(result: subprocess.CompletedProcess[str]) -> str:
+    for stream in (result.stderr, result.stdout):
+        lines = [line.strip() for line in (stream or "").splitlines() if line.strip()]
+        if lines:
+            return lines[-1][:400]
+    return "Refresh failed."
 
 
 async def read_nextcloud_status() -> dict[str, Any]:
@@ -1286,7 +1257,39 @@ async def refresh_instabox_status(
                 "retry_after_seconds": remaining,
             },
         )
-    await _run_instabox_refresh_script(target)
+    try:
+        result = await asyncio.to_thread(_run_instabox_refresh_script, target)
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(
+            status_code=504,
+            detail={
+                "ok": False,
+                "target": target,
+                "message": (
+                    f"{target} refresh timed out after "
+                    f"{INSTABOX_REFRESH_TIMEOUT_SECONDS} seconds. "
+                    "The node may be unreachable."
+                ),
+            },
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "ok": False,
+                "target": target,
+                "message": f"Could not start the {target} refresh script on the host: {exc}",
+            },
+        ) from exc
+    if result.returncode != 0:
+        return JSONResponse(
+            status_code=502,
+            content={
+                "ok": False,
+                "target": target,
+                "message": _instabox_refresh_error(result),
+            },
+        )
     status_payload = await asyncio.to_thread(
         _read_instabox_status, INSTABOX_STATUS_PATHS[target]
     )

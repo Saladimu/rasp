@@ -426,12 +426,12 @@ async function refreshInstabox(target, button) {
       if (res.status === 429) {
         setInstaboxNote(
           target,
-          errorDetail(data.detail, "Refresh skipped: please wait before trying again."),
+          errorDetail(data.detail || data.message, "Refresh skipped: please wait before trying again."),
           "warn"
         );
         return;
       }
-      throw new Error(errorDetail(data.detail, "Refresh failed."));
+      throw new Error(errorDetail(data.message || data.detail, "Refresh failed."));
     }
     renderInstaboxTarget(target, data.status || { available: false }, data.freellmapi || undefined);
     const stamp = data.status && data.status.updated_at ? formatTime(data.status.updated_at) : "";

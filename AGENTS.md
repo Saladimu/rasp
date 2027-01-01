@@ -174,7 +174,9 @@ Settings live in `backend/config.py` and are loaded from `.env`
   demand. `target` must be `rasp2` or `rasp2nc` (otherwise HTTP 400); it maps to a
   fixed script path, runs `nsenter -t 1 -m -u -i -n su - pi -c <script>` with a 15s
   timeout, re-reads the JSON, and returns `{"ok": true, "target", "status"}`.
-  Failures return 502 and timeouts 504. A 10-minute cooldown per target is
+  Failures return 502 with the last non-empty `stderr` (then `stdout`) line from
+  the script as `message`, so the dashboard shows the real host/SSH error text
+  inline; timeouts return 504. A 10-minute cooldown per target is
   recorded in `settings` (`instabox_refresh_last_<target>`); a repeat request is
   skipped and returns HTTP 429 with `{"message", "retry_after_seconds"}`, which
   the dashboard renders as an amber warning. Failed refreshes do not start a
