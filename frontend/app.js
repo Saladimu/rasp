@@ -431,14 +431,14 @@ async function refreshInstabox(target, button) {
         );
         return;
       }
-      throw new Error(errorDetail(data.message || data.detail, "Refresh failed."));
+      throw new Error(errorDetail(data.detail || data.error || data.message, "Refresh failed."));
     }
     renderInstaboxTarget(target, data.status || { available: false }, data.freellmapi || undefined);
     const stamp = data.status && data.status.updated_at ? formatTime(data.status.updated_at) : "";
     setInstaboxNote(target, stamp ? `Refreshed · updated ${stamp}` : "Refreshed just now.", "ok");
   } catch (err) {
     const message = err instanceof TypeError
-      ? "Refresh request failed. Check the dashboard connection."
+      ? "Refresh failed."
       : (err.message || "Refresh failed.");
     setInstaboxNote(target, message, "error");
   } finally {

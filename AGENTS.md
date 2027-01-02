@@ -174,14 +174,15 @@ Settings live in `backend/config.py` and are loaded from `.env`
   demand. `target` must be `rasp2` or `rasp2nc` (otherwise HTTP 400); it maps to a
   fixed script path, runs `nsenter -t 1 -m -u -i -n su - pi -c <script>` with a 15s
   timeout, re-reads the JSON, and returns `{"ok": true, "target", "status"}`.
-  Failures return 502 with the last non-empty `stderr` (then `stdout`) line from
-  the script as `message`, so the dashboard shows the real host/SSH error text
-  inline; timeouts return 504. A 10-minute cooldown per target is
-  recorded in `settings` (`instabox_refresh_last_<target>`); a repeat request is
-  skipped and returns HTTP 429 with `{"message", "retry_after_seconds"}`, which
-  the dashboard renders as an amber warning. Failed refreshes do not start a
-  cooldown. The dashboard shows the button only for admins and never triggers a
-  refresh on page load.
+  Failures return 502 with the captured `stderr` (then `stdout`) text from the
+  script as `message`, normalized to one line and truncated to 400 characters,
+  so the dashboard shows the real host/SSH error text inline; timeouts return
+  504 with the same captured output when available. A 10-minute cooldown per
+  target is recorded in `settings` (`instabox_refresh_last_<target>`); a repeat
+  request is skipped and returns HTTP 429 with `{"message",
+  "retry_after_seconds"}`, which the dashboard renders as an amber warning.
+  Failed refreshes do not start a cooldown. The dashboard shows the button only
+  for admins and never triggers a refresh on page load.
 - `DATA_DIR/instabox_rasp2nc_status.json` is refreshed by `/home/pi/rasp2nc.sh`
   every 5 minutes on `rasp` and powers the dashboard InstaBox (rasp2nc) Status
   section (`instabox_rasp2nc` in `/api/dashboard`, plus

@@ -1101,12 +1101,33 @@ def _run_instabox_refresh_script(target: str) -> subprocess.CompletedProcess[str
     )
 
 
+INSTABOX_ERROR_LIMIT = 400
+
+
+def _instabox_error_text(value: str | bytes | None) -> str:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    return " ".join((value or "").split())
+
+
+def _instabox_error_message(
+    stderr: str | bytes | None,
+    stdout: str | bytes | None,
+    fallback: str,
+) -> str:
+    for stream in (stderr, stdout):
+        text = _instabox_error_text(stream)
+        if text:
+            return text[:INSTABOX_ERROR_LIMIT]
+    return fallback
+
+
 def _instabox_refresh_error(result: subprocess.CompletedProcess[str]) -> str:
-    for stream in (result.stderr, result.stdout):
-        lines = [line.strip() for line in (stream or "").splitlines() if line.strip()]
-        if lines:
-            return lines[-1][:400]
-    return "Refresh failed."
+    return _instabox_error_message(
+        result.stderr,
+        result.stdout,
+        f"Refresh script exited with code {result.returncode}",
+    )
 
 
 async def read_nextcloud_status() -> dict[str, Any]:
@@ -1265,10 +1286,14 @@ async def refresh_instabox_status(
             detail={
                 "ok": False,
                 "target": target,
-                "message": (
-                    f"{target} refresh timed out after "
-                    f"{INSTABOX_REFRESH_TIMEOUT_SECONDS} seconds. "
-                    "The node may be unreachable."
+                "message": _instabox_error_message(
+                    exc.stderr,
+                    getattr(exc, "stdout", None) or exc.output,
+                    (
+                        f"{target} refresh timed out after "
+                        f"{INSTABOX_REFRESH_TIMEOUT_SECONDS} seconds. "
+                        "The node may be unreachable."
+                    ),
                 ),
             },
         ) from exc
@@ -1279,6 +1304,15 @@ async def refresh_instabox_status(
                 "ok": False,
                 "target": target,
                 "message": f"Could not start the {target} refresh script on the host: {exc}",
+            },
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "ok": False,
+                "target": target,
+                "message": f"Could not run the {target} refresh script on the host: {exc}",
             },
         ) from exc
     if result.returncode != 0:
